@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../providers/auth_provider.dart';
+import '../../../data/services/remembered_email_service.dart';
 import '../../../shared/widgets/custom_button.dart';
 import '../../../shared/widgets/custom_text_field.dart';
-import 'register_screen.dart';
 import '../../main/screens/main_screen.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'register_screen.dart';
 
-// Pantalla de inicio de sesión para que los usuarios puedan ingresar a la aplicación.
+// Pantalla de inicio de sesión para ingresar a la aplicación.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -23,8 +23,20 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _resetContrasenaController =
       TextEditingController();
 
+  // Servicio encargado de administrar los correos recordados.
+  final RememberedEmailService _rememberedEmailService =
+      RememberedEmailService();
+
+  List<String> _rememberedEmails = [];
+
   bool _obscurePassword = true;
   bool _rememberEmail = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRememberedEmails();
+  }
 
   @override
   void dispose() {
@@ -33,6 +45,78 @@ class _LoginScreenState extends State<LoginScreen> {
     _resetCorreoController.dispose();
     _resetContrasenaController.dispose();
     super.dispose();
+  }
+
+  // Carga los correos recordados y muestra el último utilizado.
+  Future<void> _loadRememberedEmails() async {
+    final emails = await _rememberedEmailService.getRememberedEmails();
+
+    if (!mounted) return;
+
+    setState(() {
+      _rememberedEmails = emails;
+
+      // Selecciona automáticamente el último correo guardado.
+      if (emails.isNotEmpty) {
+        _correoController.text = emails.last;
+        _rememberEmail = true;
+      }
+    });
+  }
+
+  // Selecciona un correo de la lista y completa el campo.
+  void _selectEmail(String email) {
+    setState(() {
+      _correoController.text = email;
+      _rememberEmail = true;
+    });
+  }
+
+  // Elimina un correo recordado.
+  Future<void> _removeRememberedEmail(String email) async {
+    await _rememberedEmailService.removeEmail(email);
+
+    if (!mounted) return;
+
+    await _loadRememberedEmails();
+
+    if (_correoController.text.trim().toLowerCase() == email.toLowerCase()) {
+      setState(() {
+        _rememberEmail = false;
+      });
+    }
+  }
+
+  // Muestra los correos recordados en un menú desplegable.
+  Widget _buildRememberedEmailsMenu() {
+    return PopupMenuButton<String>(
+      tooltip: 'Ver correos recordados',
+      icon: const Icon(Icons.arrow_drop_down),
+      enabled: _rememberedEmails.isNotEmpty,
+      onSelected: _selectEmail,
+      itemBuilder: (context) {
+        return _rememberedEmails.map((email) {
+          return PopupMenuItem<String>(
+            value: email,
+            child: Row(
+              children: [
+                const Icon(Icons.email_outlined, size: 20),
+                const SizedBox(width: 10),
+                Expanded(child: Text(email, overflow: TextOverflow.ellipsis)),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, size: 20),
+                  tooltip: 'Eliminar correo',
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _removeRememberedEmail(email);
+                  },
+                ),
+              ],
+            ),
+          );
+        }).toList();
+      },
+    );
   }
 
   @override
@@ -51,10 +135,9 @@ class _LoginScreenState extends State<LoginScreen> {
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
               prefixIcon: const Icon(Icons.email),
+              suffixIcon: _buildRememberedEmailsMenu(),
             ),
-
             const SizedBox(height: 16),
-
             CustomTextField(
               controller: _contrasenaController,
               label: 'Contrasena',
@@ -73,7 +156,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
 
-            //checkbox
+            // Permite recordar el correo después de un acceso exitoso.
             CheckboxListTile(
               value: _rememberEmail,
               onChanged: (value) {
@@ -85,26 +168,28 @@ class _LoginScreenState extends State<LoginScreen> {
               controlAffinity: ListTileControlAffinity.leading,
               contentPadding: EdgeInsets.zero,
             ),
-
             const SizedBox(height: 24),
-
             CustomButton(
               text: 'Iniciar sesion',
               isLoading: authProvider.isLoading,
               onPressed: authProvider.isLoading ? null : _login,
             ),
             const SizedBox(height: 16),
-
             TextButton(
               onPressed: _showResetPasswordDialog,
               child: const Text('Olvide mi contrasena'),
             ),
             TextButton(
-              onPressed: () {
-                Navigator.push(
+              onPressed: () async {
+                final registered = await Navigator.push<bool>(
                   context,
                   MaterialPageRoute(builder: (_) => const RegisterScreen()),
                 );
+
+                // Actualiza la lista si se registró un correo recordado.
+                if (registered == true) {
+                  await _loadRememberedEmails();
+                }
               },
               child: const Text('No tienes cuenta? Registrate'),
             ),
@@ -114,6 +199,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // Realiza la autenticación y guarda el correo si corresponde.
   Future<void> _login() async {
     final success = await Provider.of<AuthProvider>(context, listen: false)
         .login(
@@ -124,17 +210,9 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
 
     if (success) {
-      final prefs = await SharedPreferences.getInstance();
-
+      // Guarda el correo si el usuario seleccionó recordarlo.
       if (_rememberEmail) {
-        await prefs.setBool('remember_email', true);
-        await prefs.setString(
-          'remembered_email',
-          _correoController.text.trim(),
-        );
-      } else {
-        await prefs.remove('remember_email');
-        await prefs.remove('remembered_email');
+        await _rememberedEmailService.addEmail(_correoController.text);
       }
 
       if (!mounted) return;
@@ -151,6 +229,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // Muestra el formulario para recuperar la contraseña.
   Future<void> _showResetPasswordDialog() async {
     _resetCorreoController.text = _correoController.text.trim();
     _resetContrasenaController.clear();
@@ -211,26 +290,5 @@ class _LoginScreenState extends State<LoginScreen> {
       _correoController.text = _resetCorreoController.text.trim();
       _contrasenaController.text = _resetContrasenaController.text.trim();
     }
-  }
-
-  Future<void> _loadRememberedEmail() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final remember = prefs.getBool('remember_email') ?? false;
-    final email = prefs.getString('remembered_email') ?? '';
-
-    setState(() {
-      _rememberEmail = remember;
-
-      if (remember) {
-        _correoController.text = email;
-      }
-    });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _loadRememberedEmail();
   }
 }

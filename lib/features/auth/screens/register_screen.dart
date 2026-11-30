@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../providers/auth_provider.dart';
+import '../../../data/services/remembered_email_service.dart';
 import '../../../shared/widgets/custom_button.dart';
 import '../../../shared/widgets/custom_text_field.dart';
 
-// Pantalla de registro para que los usuarios puedan crear una cuenta en la aplicación.
+// Pantalla de registro para crear una cuenta en la aplicación.
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -17,6 +18,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final TextEditingController _nombreController = TextEditingController();
   final TextEditingController _correoController = TextEditingController();
   final TextEditingController _contrasenaController = TextEditingController();
+
+  // Servicio encargado de administrar los correos recordados.
+  final RememberedEmailService _rememberedEmailService =
+      RememberedEmailService();
+
+  // Indica si el usuario desea recordar su correo.
+  bool _rememberEmail = false;
 
   @override
   void dispose() {
@@ -38,13 +46,31 @@ class _RegisterScreenState extends State<RegisterScreen> {
           children: [
             CustomTextField(controller: _nombreController, label: 'Nombre'),
             const SizedBox(height: 16),
-            CustomTextField(controller: _correoController, label: 'Correo'),
+            CustomTextField(
+              controller: _correoController,
+              label: 'Correo',
+              keyboardType: TextInputType.emailAddress,
+            ),
             const SizedBox(height: 16),
             CustomTextField(
               controller: _contrasenaController,
               label: 'Contrasena',
               obscureText: true,
             ),
+
+            // Permite recordar el correo después del registro exitoso.
+            CheckboxListTile(
+              value: _rememberEmail,
+              onChanged: (value) {
+                setState(() {
+                  _rememberEmail = value ?? false;
+                });
+              },
+              title: const Text('Recordar correo'),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+            ),
+
             const SizedBox(height: 24),
             CustomButton(
               text: authProvider.isLoading ? 'Registrando...' : 'Registrarse',
@@ -61,6 +87,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  // Registra al usuario y guarda su correo si corresponde.
   Future<void> _register() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
@@ -77,7 +104,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
     ).showSnackBar(SnackBar(content: Text(authProvider.message)));
 
     if (authProvider.message == 'Usuario registrado correctamente') {
-      Navigator.pop(context);
+      // Guarda el correo únicamente si el usuario lo solicitó.
+      if (_rememberEmail) {
+        await _rememberedEmailService.addEmail(_correoController.text);
+      }
+
+      if (!mounted) return;
+
+      // Informa al inicio de sesión que debe actualizar la lista.
+      Navigator.pop(context, true);
     }
   }
 }
