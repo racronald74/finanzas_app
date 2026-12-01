@@ -409,8 +409,10 @@ class ObligationService {
 
     // Si es recurrente, desactiva toda su serie.
     if (obligation.esRecurrente && obligation.idGrupoRecurrencia != null) {
+      // Desactiva la serie únicamente para el usuario propietario.
       await _obligationRepository.deactivateRecurrenceGroup(
-        obligation.idGrupoRecurrencia!,
+        idGrupoRecurrencia: obligation.idGrupoRecurrencia!,
+        idUsuario: obligation.idUsuario,
       );
     }
 

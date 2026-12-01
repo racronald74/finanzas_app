@@ -69,15 +69,20 @@ class ObligationRepository {
     );
   }
 
-  /// Desactiva toda una serie de obligaciones recurrentes.
-  Future<void> deactivateRecurrenceGroup(int idGrupoRecurrencia) async {
+  /// Desactiva toda una serie de obligaciones recurrentes
+  /// únicamente para el usuario propietario.
+  Future<void> deactivateRecurrenceGroup({
+    required int idGrupoRecurrencia,
+    required int idUsuario,
+  }) async {
     final Database db = await _databaseHelper.database;
 
     await db.update(
       'obligacion',
       {'recurrencia_activa': 0},
-      where: 'id_grupo_recurrencia = ?',
-      whereArgs: [idGrupoRecurrencia],
+      // Evita modificar recurrencias pertenecientes a otros usuarios.
+      where: 'id_grupo_recurrencia = ? AND id_usuario = ?',
+      whereArgs: [idGrupoRecurrencia, idUsuario],
     );
   }
 
