@@ -37,6 +37,12 @@ class DatabaseHelper {
     // Crea todas las tablas de la aplicación.
     await _createSchema(db);
 
+    // Agrega la columna de Firebase en bases de datos de prueba.
+    await _addColumnIfMissing(db, 'usuario', 'firebase_uid', 'TEXT');
+
+    // Crea el índice único para los usuarios de prueba.
+    await _createFirebaseUidIndex(db);
+
     // Garantiza que la columna exista también en bases de datos de prueba.
     await _addColumnIfMissing(
       db,
@@ -92,6 +98,7 @@ class DatabaseHelper {
         id_usuario INTEGER PRIMARY KEY AUTOINCREMENT,
         nombre TEXT NOT NULL,
         correo TEXT NOT NULL UNIQUE,
+        firebase_uid TEXT,
         contrasena TEXT NOT NULL,
         idioma TEXT DEFAULT 'es',
         tema TEXT DEFAULT 'claro',
@@ -353,6 +360,15 @@ class DatabaseHelper {
     );
   }
 
+  /// Crea un índice único para evitar UID de Firebase duplicados.
+  Future<void> _createFirebaseUidIndex(Database db) async {
+    await db.execute('''
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_usuario_firebase_uid
+    ON usuario(firebase_uid)
+    WHERE firebase_uid IS NOT NULL
+  ''');
+  }
+
   /// Aplica migraciones para agregar nuevas columnas
   /// a tablas existentes sin perder datos.
   Future<void> _migrateExistingColumns(Database db) async {
@@ -565,6 +581,12 @@ class DatabaseHelper {
       WHERE capital_inicio_periodo = 0
         AND saldo_capital > 0
     ''');
+
+    // Agrega el identificador de Firebase a los usuarios existentes.
+    await _addColumnIfMissing(db, 'usuario', 'firebase_uid', 'TEXT');
+
+    // Garantiza que no existan UID de Firebase duplicados.
+    await _createFirebaseUidIndex(db);
   }
 
   /// Elimina duplicados antiguos antes de crear el índice único.

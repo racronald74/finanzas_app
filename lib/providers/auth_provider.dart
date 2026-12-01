@@ -16,10 +16,14 @@ import '../data/repositories/user_repository.dart';
 
 // Proveedor de autenticación para manejar el estado de autenticación del usuario y las operaciones relacionadas.
 class AuthProvider extends ChangeNotifier {
-  // Servicio que contiene las reglas de negocio
-  final AuthService _authService = AuthService();
+  // Permite inyectar un servicio simulado durante las pruebas.
+  AuthProvider({AuthService? authService})
+    : _authService = authService ?? AuthService();
 
-  // Repositorio para actualizar las preferencias del usuario.
+  // Servicio encargado de la autenticación.
+  final AuthService _authService;
+
+  // Repositorio encargado de administrar los usuarios locales.
   final UserRepository _userRepository = UserRepository();
 
   // Usuario autenticado actualmente
@@ -82,6 +86,11 @@ class AuthProvider extends ChangeNotifier {
         contrasena: contrasena,
       );
 
+      // Si la autenticación falla, no continúa con la sincronización.
+      if (_currentUser == null) {
+        return false;
+      }
+
       try {
         // Inicializa el servicio de notificaciones locales.
         final localNotificationService = LocalNotificationService();
@@ -128,11 +137,58 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Metodo para cerrar sesión
-  void logout() {
-    _currentUser = null;
-
+  /// Restaura la sesión existente al iniciar la aplicación.
+  Future<bool> restoreSession() async {
+    _isLoading = true;
     notifyListeners();
+
+    try {
+      // Recupera el perfil local del usuario autenticado en Firebase.
+      _currentUser = await _authService.restoreSession();
+
+      // Si no existe una sesión válida, finaliza la restauración.
+      if (_currentUser == null) {
+        return false;
+      }
+
+      try {
+        // Sincroniza los recordatorios del usuario recuperado.
+        final reminderSyncService = ReminderSyncService();
+
+        await reminderSyncService.sincronizarRecordatorios(
+          _currentUser!.idUsuario!,
+        );
+      } catch (e) {
+        // Un error de sincronización no debe impedir recuperar la sesión.
+        debugPrint('Error al sincronizar recordatorios: $e');
+      }
+
+      return true;
+    } catch (e) {
+      debugPrint('Error al restaurar la sesión: $e');
+      _currentUser = null;
+      return false;
+    } finally {
+      // Finaliza el estado de carga y actualiza la interfaz.
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Cierra la sesión de Firebase y limpia el usuario local.
+  Future<void> logout() async {
+    try {
+      // Cierra la sesión del usuario en Firebase.
+      await _authService.logout();
+
+      // Limpia el usuario autenticado en la aplicación.
+      _currentUser = null;
+    } catch (e) {
+      debugPrint('Error al cerrar sesión: $e');
+    } finally {
+      // Notifica a la interfaz el cambio de estado.
+      notifyListeners();
+    }
   }
 
   /// Actualiza los datos personales del usuario autenticado.
@@ -219,39 +275,66 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Metodo para cambiar la contraseña del usuario actual
-  Future<bool> updatePassword(String nuevaContrasena) async {
+  /// Cambia la contraseña del usuario autenticado.
+  Future<bool> updatePassword({
+    required String contrasenaActual,
+    required String nuevaContrasena,
+  }) async {
+    // Comprueba que exista un usuario autenticado.
     if (_currentUser == null) {
+      _profileMessage = 'No hay un usuario autenticado';
+      notifyListeners();
       return false;
     }
 
-    final success = await _authService.updatePassword(
-      idUsuario: _currentUser!.idUsuario!,
-
-      nuevaContrasena: nuevaContrasena,
-    );
-
-    if (success) {
-      notifyListeners();
-    }
-
-    return success;
-  }
-
-  Future<void> resetPassword({
-    required String correo,
-    required String nuevaContrasena,
-  }) async {
+    // Activa el indicador de carga.
     _isLoading = true;
     notifyListeners();
 
-    _message = await _authService.resetPassword(
-      correo: correo,
-      nuevaContrasena: nuevaContrasena,
-    );
+    try {
+      // Solicita al servicio el cambio seguro de contraseña en Firebase.
+      final result = await _authService.updatePassword(
+        contrasenaActual: contrasenaActual,
+        nuevaContrasena: nuevaContrasena,
+      );
 
-    _isLoading = false;
+      // Si el servicio devuelve null, el cambio fue exitoso.
+      if (result == null) {
+        _profileMessage = 'Contraseña actualizada correctamente';
+        return true;
+      }
+
+      // Conserva el mensaje del error para mostrarlo en la interfaz.
+      _profileMessage = result;
+      return false;
+    } catch (e) {
+      // Gestiona errores inesperados.
+      _profileMessage = 'Ocurrió un error al cambiar la contraseña';
+      return false;
+    } finally {
+      // Finaliza el estado de carga.
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // Solicita el envío del correo para restablecer la contraseña.
+  Future<void> resetPassword({required String correo}) async {
+    // Activa el indicador de carga.
+    _isLoading = true;
     notifyListeners();
+
+    try {
+      // Solicita a Firebase el envío del enlace de recuperación.
+      _message = await _authService.resetPassword(correo: correo);
+    } catch (e) {
+      // Gestiona posibles errores inesperados.
+      _message = 'No fue posible procesar la solicitud';
+    } finally {
+      // Finaliza el estado de carga.
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
   /// Metodo para actualizar el ingreso fijo mensual del usuario

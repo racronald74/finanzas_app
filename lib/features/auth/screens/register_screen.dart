@@ -54,7 +54,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             const SizedBox(height: 16),
             CustomTextField(
               controller: _contrasenaController,
-              label: 'Contrasena',
+              label: 'Contraseña',
               obscureText: true,
             ),
 
@@ -79,7 +79,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             const SizedBox(height: 16),
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Ya tienes cuenta? Inicia sesion'),
+              child: const Text('Ya tienes cuenta? Inicia sesión'),
             ),
           ],
         ),

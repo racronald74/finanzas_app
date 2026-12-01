@@ -6,6 +6,18 @@ import 'package:finanzas_app/providers/income_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:finanzas_app/data/models/user_model.dart';
+import 'package:finanzas_app/data/services/auth_service.dart';
+
+// Servicio simulado para ejecutar las pruebas sin inicializar Firebase.
+class FakeAuthService extends AuthService {
+  @override
+  Future<UserModel?> restoreSession() async {
+    // Simula que no existe una sesión activa.
+    return null;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -41,16 +53,26 @@ void main() {
     await tester.pumpWidget(
       MultiProvider(
         providers: [
-          ChangeNotifierProvider(create: (_) => AuthProvider()),
+          ChangeNotifierProvider(
+            // Utiliza un servicio simulado para no depender de Firebase.
+            create: (_) => AuthProvider(authService: FakeAuthService()),
+          ),
           ChangeNotifierProvider(create: (_) => IncomeProvider()),
         ],
         child: const MyApp(),
       ),
     );
 
-    expect(find.text('Iniciar sesion'), findsWidgets);
+    // Permite ejecutar la restauración de sesión programada al iniciar MyApp.
+    await tester.pump();
+
+    // Procesa la actualización que muestra la pantalla de inicio de sesión.
+    await tester.pump();
+
+    // Comprueba que se muestra la pantalla de inicio de sesión.
+    expect(find.text('Iniciar sesión'), findsWidgets);
     expect(find.text('Correo'), findsOneWidget);
-    expect(find.text('Contrasena'), findsOneWidget);
-    expect(find.text('No tienes cuenta? Registrate'), findsOneWidget);
+    expect(find.text('Contraseña'), findsOneWidget);
+    expect(find.text('No tienes cuenta? Regístrate'), findsOneWidget);
   });
 }

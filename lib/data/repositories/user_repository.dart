@@ -46,6 +46,38 @@ class UserRepository {
     return UserModel.fromMap(result.first);
   }
 
+  /// Busca un usuario local mediante su UID de Firebase.
+  Future<UserModel?> getUserByFirebaseUid(String firebaseUid) async {
+    final Database db = await _databaseHelper.database;
+
+    final result = await db.query(
+      'usuario',
+      where: 'firebase_uid = ?',
+      whereArgs: [firebaseUid],
+      limit: 1,
+    );
+
+    // Devuelve null si no existe un perfil asociado al UID.
+    if (result.isEmpty) return null;
+
+    return UserModel.fromMap(result.first);
+  }
+
+  /// Asocia un perfil local existente con una cuenta de Firebase.
+  Future<int> updateFirebaseUid({
+    required int idUsuario,
+    required String firebaseUid,
+  }) async {
+    final Database db = await _databaseHelper.database;
+
+    return db.update(
+      'usuario',
+      {'firebase_uid': firebaseUid},
+      where: 'id_usuario = ?',
+      whereArgs: [idUsuario],
+    );
+  }
+
   Future<int> updateUser(Map<String, dynamic> user) async {
     final db = await _databaseHelper.database;
 

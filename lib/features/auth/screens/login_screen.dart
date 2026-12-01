@@ -20,8 +20,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _correoController = TextEditingController();
   final TextEditingController _contrasenaController = TextEditingController();
   final TextEditingController _resetCorreoController = TextEditingController();
-  final TextEditingController _resetContrasenaController =
-      TextEditingController();
 
   // Servicio encargado de administrar los correos recordados.
   final RememberedEmailService _rememberedEmailService =
@@ -43,7 +41,6 @@ class _LoginScreenState extends State<LoginScreen> {
     _correoController.dispose();
     _contrasenaController.dispose();
     _resetCorreoController.dispose();
-    _resetContrasenaController.dispose();
     super.dispose();
   }
 
@@ -124,7 +121,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final authProvider = Provider.of<AuthProvider>(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Iniciar sesion')),
+      appBar: AppBar(title: const Text('Iniciar sesión')),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -140,7 +137,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 16),
             CustomTextField(
               controller: _contrasenaController,
-              label: 'Contrasena',
+              label: 'Contraseña',
               obscureText: _obscurePassword,
               textInputAction: TextInputAction.done,
               onSubmitted: _login,
@@ -170,14 +167,14 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 24),
             CustomButton(
-              text: 'Iniciar sesion',
+              text: 'Iniciar sesión',
               isLoading: authProvider.isLoading,
               onPressed: authProvider.isLoading ? null : _login,
             ),
             const SizedBox(height: 16),
             TextButton(
               onPressed: _showResetPasswordDialog,
-              child: const Text('Olvide mi contrasena'),
+              child: const Text('Olvidé mi contraseña'),
             ),
             TextButton(
               onPressed: () async {
@@ -191,7 +188,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   await _loadRememberedEmails();
                 }
               },
-              child: const Text('No tienes cuenta? Registrate'),
+              child: const Text('No tienes cuenta? Regístrate'),
             ),
           ],
         ),
@@ -225,70 +222,102 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Correo o contrasena incorrectos')),
+      const SnackBar(content: Text('Correo o contraseña incorrectos')),
     );
   }
 
   // Muestra el formulario para recuperar la contraseña.
   Future<void> _showResetPasswordDialog() async {
+    // Completa el correo con el utilizado en el inicio de sesión.
     _resetCorreoController.text = _correoController.text.trim();
-    _resetContrasenaController.clear();
 
-    final shouldReset = await showDialog<bool>(
+    // Muestra el cuadro de diálogo.
+    await showDialog<void>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Recuperar contrasena'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: _resetCorreoController,
-                decoration: const InputDecoration(labelText: 'Correo'),
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        // Controla el estado de carga del envío.
+        bool isSending = false;
+
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Recuperar contraseña'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Ingresa tu correo electrónico y te enviaremos '
+                    'un enlace para restablecer tu contraseña.',
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Campo para ingresar el correo electrónico.
+                  TextField(
+                    controller: _resetCorreoController,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.done,
+                    decoration: const InputDecoration(
+                      labelText: 'Correo electrónico',
+                      prefixIcon: Icon(Icons.email_outlined),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _resetContrasenaController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Nueva contrasena',
+              actions: [
+                TextButton(
+                  onPressed: isSending
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('Cancelar'),
                 ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Actualizar'),
-            ),
-          ],
+                ElevatedButton(
+                  onPressed: isSending
+                      ? null
+                      : () async {
+                          // Activa el indicador de carga.
+                          setDialogState(() => isSending = true);
+
+                          // Solicita el envío del enlace mediante Firebase.
+                          final authProvider = Provider.of<AuthProvider>(
+                            this.context,
+                            listen: false,
+                          );
+
+                          // Conserva el ScaffoldMessenger antes de la operación asíncrona.
+                          final scaffoldMessenger = ScaffoldMessenger.of(
+                            this.context,
+                          );
+
+                          await authProvider.resetPassword(
+                            correo: _resetCorreoController.text,
+                          );
+
+                          // Comprueba que la pantalla y el diálogo sigan disponibles.
+                          if (!mounted || !dialogContext.mounted) return;
+
+                          // Cierra el diálogo.
+                          Navigator.pop(dialogContext);
+
+                          // Muestra el resultado al usuario.
+                          scaffoldMessenger.showSnackBar(
+                            SnackBar(content: Text(authProvider.message)),
+                          );
+                        },
+                  child: isSending
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Enviar enlace'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
-
-    if (shouldReset != true) return;
-    if (!mounted) return;
-
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-
-    await authProvider.resetPassword(
-      correo: _resetCorreoController.text,
-      nuevaContrasena: _resetContrasenaController.text,
-    );
-
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(authProvider.message)));
-
-    if (authProvider.message == 'Contrasena actualizada correctamente') {
-      _correoController.text = _resetCorreoController.text.trim();
-      _contrasenaController.text = _resetContrasenaController.text.trim();
-    }
   }
 }

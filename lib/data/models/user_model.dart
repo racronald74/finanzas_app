@@ -1,8 +1,12 @@
 class UserModel {
   final int? idUsuario;
+  final String? firebaseUid;
   final String nombre;
   final String correo;
-  final String contrasena;
+
+  // Se conserva temporalmente por compatibilidad con el código existente.
+  final String? contrasena;
+
   final double ingresoFijoMensual;
   final String fechaRegistro;
 
@@ -20,9 +24,10 @@ class UserModel {
 
   UserModel({
     this.idUsuario,
+    this.firebaseUid,
     required this.nombre,
     required this.correo,
-    required this.contrasena,
+    this.contrasena,
     required this.ingresoFijoMensual,
     required this.fechaRegistro,
     this.notificacionesActivas = true,
@@ -36,6 +41,7 @@ class UserModel {
   Map<String, dynamic> toMap() {
     return {
       'id_usuario': idUsuario,
+      'firebase_uid': firebaseUid,
       'nombre': nombre,
       'correo': correo,
       'contrasena': contrasena,
@@ -53,6 +59,7 @@ class UserModel {
   factory UserModel.fromMap(Map<String, dynamic> map) {
     return UserModel(
       idUsuario: map['id_usuario'],
+      firebaseUid: map['firebase_uid'],
       nombre: map['nombre'],
       correo: map['correo'],
       contrasena: map['contrasena'],
@@ -84,6 +91,7 @@ class UserModel {
   /// los campos enviados como parámetro.
   UserModel copyWith({
     int? idUsuario,
+    String? firebaseUid,
     String? nombre,
     String? correo,
     String? contrasena,
@@ -98,6 +106,7 @@ class UserModel {
   }) {
     return UserModel(
       idUsuario: idUsuario ?? this.idUsuario,
+      firebaseUid: firebaseUid ?? this.firebaseUid,
       nombre: nombre ?? this.nombre,
       correo: correo ?? this.correo,
       contrasena: contrasena ?? this.contrasena,

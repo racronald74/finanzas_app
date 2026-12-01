@@ -60,8 +60,53 @@ class _MainScreenState extends State<MainScreen> {
     _scaffoldKey.currentState?.openDrawer();
   }
 
+  /// Recarga los ingresos y actualiza el presupuesto después de restaurar un backup.
   Future<void> _refreshIncomes() async {
-    // Lo implementaremos en el siguiente paso.
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+
+    final usuario = authProvider.currentUser;
+
+    // Verifica que exista un usuario autenticado.
+    if (usuario == null) return;
+
+    final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
+    final expenseProvider = Provider.of<ExpenseProvider>(
+      context,
+      listen: false,
+    );
+    final budgetProvider = Provider.of<BudgetProvider>(context, listen: false);
+
+    // Recarga los ingresos y sus datos asociados.
+    await incomeProvider.loadIncomes(usuario.idUsuario!);
+    await incomeProvider.loadIncomeData(usuario.idUsuario!);
+
+    // Recarga los gastos registrados.
+    await expenseProvider.loadExpenses(usuario.idUsuario!);
+
+    // Calcula el saldo inicial del período actual.
+    final now = DateTime.now();
+    final currentPeriodStart = DateTime(now.year, now.month, 1);
+
+    final initialBalance = await budgetProvider.calculateInitialBalance(
+      idUsuario: usuario.idUsuario!,
+      currentPeriodStart: currentPeriodStart,
+      fixedIncome: usuario.ingresoFijoMensual,
+      registrationDate: DateTime.parse(usuario.fechaRegistro),
+    );
+
+    if (!mounted) return;
+
+    // Actualiza el resumen financiero compartido por Ingresos y Gastos.
+    budgetProvider.updateBudget(
+      initialBalance: initialBalance,
+      fixedIncome: usuario.ingresoFijoMensual,
+      additionalIncome: incomeProvider.currentMonthAdditionalIncome,
+      totalExpenses: expenseProvider.totalExpenses,
+      totalSavings: 0,
+    );
+
+    // Actualiza el Dashboard con la información recargada.
+    await _refreshDashboard();
   }
 
   /// Actualiza el resumen del presupuesto para el período actual.
@@ -259,7 +304,8 @@ class _MainScreenState extends State<MainScreen> {
       // Evita que el teclado redimensione la pantalla principal.
       resizeToAvoidBottomInset: false,
 
-      drawer: const AppDrawer(),
+      // Conecta la recarga de datos después de restaurar una copia de seguridad.
+      drawer: AppDrawer(onBackupRestored: _refreshIncomes),
       body: IndexedStack(
         index: _selectedIndex,
         children: [

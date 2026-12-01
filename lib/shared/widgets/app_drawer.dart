@@ -14,7 +14,10 @@ import '../../features/perfil/screens/accessibility_screen.dart';
 /// Este componente será reutilizado desde todas
 /// las pantallas de la aplicación.
 class AppDrawer extends StatelessWidget {
-  const AppDrawer({super.key});
+  // Callback para actualizar los Providers después de restaurar un backup.
+  final Future<void> Function()? onBackupRestored;
+
+  const AppDrawer({super.key, this.onBackupRestored});
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +102,8 @@ class AppDrawer extends StatelessWidget {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => const ProfileScreen(),
+                          builder: (_) =>
+                              ProfileScreen(onBackupRestored: onBackupRestored),
                         ),
                       );
                     },
@@ -198,13 +202,18 @@ class AppDrawer extends StatelessWidget {
                     icon: Icons.logout,
                     title: 'Cerrar sesión',
                     iconColor: Colors.red,
-                    onTap: () {
+
+                    onTap: () async {
                       final authProvider = Provider.of<AuthProvider>(
                         context,
                         listen: false,
                       );
 
-                      authProvider.logout();
+                      // Espera a que Firebase cierre la sesión.
+                      await authProvider.logout();
+
+                      // Navega al inicio de sesión y elimina las rutas anteriores.
+                      if (!context.mounted) return;
 
                       Navigator.pushAndRemoveUntil(
                         context,

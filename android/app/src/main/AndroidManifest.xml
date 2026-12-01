@@ -1,6 +1,9 @@
 
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Permite que la aplicación se conecte a Internet. -->
+<uses-permission android:name="android.permission.INTERNET"/>
+
     <!-- Permite programar alarmas exactas para los recordatorios. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
 
