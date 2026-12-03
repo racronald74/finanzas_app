@@ -35,6 +35,9 @@ import 'features/main/screens/main_screen.dart';
 // Servicio de control de inactividad.
 import 'data/services/session_timeout_service.dart';
 
+/// Modelos y servicios de ingresos fijos.
+import 'providers/fixed_income_provider.dart';
+
 /// Punto de entrada principal de la aplicación.
 Future<void> main() async {
   // Inicializa Flutter antes de configurar la aplicación.
@@ -61,6 +64,7 @@ Future<void> main() async {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => IncomeProvider()),
+        ChangeNotifierProvider(create: (_) => FixedIncomeProvider()),
         ChangeNotifierProvider(create: (_) => ExpenseProvider()),
         ChangeNotifierProvider(create: (_) => BudgetProvider()),
         ChangeNotifierProvider(create: (_) => DashboardProvider()),

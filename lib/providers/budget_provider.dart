@@ -32,13 +32,11 @@ class BudgetProvider extends ChangeNotifier {
   Future<double> calculateInitialBalance({
     required int idUsuario,
     required DateTime currentPeriodStart,
-    required double fixedIncome,
     required DateTime registrationDate,
   }) async {
     return await _periodService.calculateInitialBalance(
       idUsuario: idUsuario,
       currentPeriodStart: currentPeriodStart,
-      fixedIncome: fixedIncome,
       registrationDate: registrationDate,
     );
   }
@@ -60,7 +58,6 @@ class BudgetProvider extends ChangeNotifier {
     final initialBalance = await calculateInitialBalance(
       idUsuario: idUsuario,
       currentPeriodStart: periodStart,
-      fixedIncome: fixedIncome,
       registrationDate: registrationDate,
     );
 
@@ -83,13 +80,11 @@ class BudgetProvider extends ChangeNotifier {
     required int idUsuario,
     required DateTime selectedPeriodStart,
     required DateTime registrationDate,
-    required double fixedIncome,
   }) async {
     return await _periodService.calculatePreviousPeriodBalance(
       idUsuario: idUsuario,
       selectedPeriodStart: selectedPeriodStart,
       registrationDate: registrationDate,
-      fixedIncome: fixedIncome,
     );
   }
 

@@ -17,6 +17,9 @@ class NotificationModel {
   // Indica si el usuario eliminó manualmente la notificación.
   final bool eliminada;
 
+  // Indica si la notificación ya se mostró en una ventana emergente.
+  final bool mostradaEnApp;
+
   NotificationModel({
     this.idNotificacion,
     required this.tipo,
@@ -28,6 +31,7 @@ class NotificationModel {
     this.idEventoOrigen,
     this.fechaEvento,
     this.eliminada = false,
+    this.mostradaEnApp = false,
   });
 
   /// Convierte la notificación en un mapa para SQLite.
@@ -43,6 +47,7 @@ class NotificationModel {
       'id_evento_origen': idEventoOrigen,
       'fecha_evento': fechaEvento,
       'eliminada': eliminada ? 1 : 0,
+      'mostrada_en_app': mostradaEnApp ? 1 : 0,
     };
   }
 
@@ -59,6 +64,8 @@ class NotificationModel {
       idEventoOrigen: map['id_evento_origen'] as int?,
       fechaEvento: map['fecha_evento'] as String?,
       eliminada: map['eliminada'] == 1 || map['eliminada'] == true,
+      mostradaEnApp:
+          map['mostrada_en_app'] == 1 || map['mostrada_en_app'] == true,
     );
   }
 
@@ -74,6 +81,7 @@ class NotificationModel {
     int? idEventoOrigen,
     String? fechaEvento,
     bool? eliminada,
+    bool? mostradaEnApp,
   }) {
     return NotificationModel(
       idNotificacion: idNotificacion ?? this.idNotificacion,
@@ -86,6 +94,7 @@ class NotificationModel {
       idEventoOrigen: idEventoOrigen ?? this.idEventoOrigen,
       fechaEvento: fechaEvento ?? this.fechaEvento,
       eliminada: eliminada ?? this.eliminada,
+      mostradaEnApp: mostradaEnApp ?? this.mostradaEnApp,
     );
   }
 }

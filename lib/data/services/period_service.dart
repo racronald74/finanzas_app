@@ -1,7 +1,6 @@
 import '../repositories/expense_repository.dart';
 import '../repositories/income_repository.dart';
 import '../../shared/utils/period_utils.dart';
-import '../repositories/fixed_income_history_repository.dart';
 
 /// Resultado del cálculo del saldo anterior.
 ///
@@ -26,10 +25,6 @@ class PeriodService {
   /// Repositorio de gastos.
   final ExpenseRepository _expenseRepository = ExpenseRepository();
 
-  /// Repositorio del historial de ingresos fijos.
-  final FixedIncomeHistoryRepository _fixedIncomeHistoryRepository =
-      FixedIncomeHistoryRepository();
-
   /// Calcula el saldo acumulado antes del período actual.
   ///
   /// El saldo inicial del primer período es cero.
@@ -38,7 +33,6 @@ class PeriodService {
   Future<double> calculateInitialBalance({
     required int idUsuario,
     required DateTime currentPeriodStart,
-    required double fixedIncome,
     required DateTime registrationDate,
   }) async {
     /// Determina el primer período financiero a partir
@@ -61,13 +55,12 @@ class PeriodService {
       final fechaInicio = PeriodUtils.toDateString(periodStart);
       final fechaFin = PeriodUtils.toDateString(periodEnd);
 
-      final incomes = await _incomeRepository.getIncomesByPeriod(
-        idUsuario,
-        fechaInicio,
-        fechaFin,
-      );
+      // Obtiene los ingresos fijos realmente recibidos en el período.
+      final periodFixedIncome = await _incomeRepository
+          .getFixedIncomeTotalByPeriod(idUsuario, fechaInicio, fechaFin);
 
-      final expenses = await _expenseRepository.getExpensesByPeriod(
+      // Obtiene los ingresos adicionales del período.
+      final incomes = await _incomeRepository.getIncomesByPeriod(
         idUsuario,
         fechaInicio,
         fechaFin,
@@ -81,17 +74,20 @@ class PeriodService {
         }
       }
 
+      // Obtiene los gastos registrados en el período.
+      final expenses = await _expenseRepository.getExpensesByPeriod(
+        idUsuario,
+        fechaInicio,
+        fechaFin,
+      );
+
       double totalExpenses = 0;
 
       for (final expense in expenses) {
         totalExpenses += expense.monto;
       }
 
-      final fixedIncomeHistory = await _fixedIncomeHistoryRepository
-          .getByPeriod(idUsuario: idUsuario, periodStart: periodStart);
-
-      final periodFixedIncome = fixedIncomeHistory?.monto ?? fixedIncome;
-
+      // Acumula únicamente el dinero realmente registrado.
       accumulatedBalance +=
           periodFixedIncome + additionalIncome - totalExpenses;
 
@@ -109,7 +105,6 @@ class PeriodService {
     required int idUsuario,
     required DateTime selectedPeriodStart,
     required DateTime registrationDate,
-    required double fixedIncome,
   }) async {
     final firstPeriodStart = PeriodUtils.startOfMonth(registrationDate);
 
@@ -123,7 +118,6 @@ class PeriodService {
     final amount = await calculateInitialBalance(
       idUsuario: idUsuario,
       currentPeriodStart: selectedPeriodStart,
-      fixedIncome: fixedIncome,
       registrationDate: registrationDate,
     );
 

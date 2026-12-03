@@ -59,8 +59,9 @@ class DashboardProvider extends ChangeNotifier {
       // Obtiene el ingreso fijo y los ingresos adicionales.
       await incomeProvider.loadIncomeData(idUsuario);
 
-      final currentFixedIncome =
-          incomeProvider.fixedIncome?.monto ?? fixedIncome;
+      // Consulta únicamente los ingresos fijos confirmados del período.
+      final currentFixedIncome = await incomeProvider
+          .getFixedIncomeTotalByPeriod(idUsuario, fechaInicio, fechaFin);
 
       // Consulta los ingresos y gastos del mes actual.
       final incomes = await incomeProvider.loadIncomesByPeriod(

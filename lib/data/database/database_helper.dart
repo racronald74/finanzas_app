@@ -87,6 +87,12 @@ class DatabaseHelper {
       onUpgrade: (db, oldVersion, newVersion) async {
         await _createSchema(db);
         await _migrateExistingColumns(db);
+
+        // Actualiza las restricciones de eliminación de los abonos.
+        if (oldVersion < 21) {
+          await _migrateFixedIncomeAbonoDeleteRules(db);
+        }
+
         await _seedSystemCategories(db);
       },
     );
@@ -162,6 +168,9 @@ class DatabaseHelper {
           ON DELETE CASCADE
       )
     ''');
+
+    // Crea las tablas correspondientes al nuevo módulo de ingresos fijos.
+    await _createFixedIncomeTables(db);
 
     // Crea la tabla de gastos.
     await db.execute('''
@@ -338,9 +347,11 @@ class DatabaseHelper {
         id_evento_origen INTEGER,
         fecha_evento TEXT,
         eliminada INTEGER NOT NULL DEFAULT 0,
+        mostrada_en_app INTEGER NOT NULL DEFAULT 0,
+
         FOREIGN KEY (id_usuario)
-          REFERENCES usuario(id_usuario)
-          ON DELETE CASCADE
+        REFERENCES usuario(id_usuario)
+        ON DELETE CASCADE
       )
     ''');
 
@@ -358,6 +369,169 @@ class DatabaseHelper {
       'CREATE INDEX IF NOT EXISTS idx_ingreso_fijo_usuario '
       'ON ingreso_fijo_historico(id_usuario)',
     );
+  }
+
+  /// Crea las tablas necesarias para administrar los ingresos fijos.
+  Future<void> _createFixedIncomeTables(Database db) async {
+    // Almacena la configuración y periodicidad del ingreso fijo.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS ingreso_fijo_configuracion (
+        id_configuracion INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_usuario INTEGER NOT NULL,
+        monto REAL NOT NULL CHECK (monto > 0),
+
+        periodicidad TEXT NOT NULL CHECK (
+          periodicidad IN (
+            'SEMANAL',
+            'QUINCENAL_CALENDARIO',
+            'QUINCENAL_14_DIAS',
+            'MENSUAL'
+          )
+        ),
+
+        fecha_inicio TEXT NOT NULL,
+        fecha_fin TEXT,
+        fecha_referencia TEXT,
+
+        dia_pago_1 INTEGER CHECK (
+          dia_pago_1 IS NULL OR dia_pago_1 BETWEEN 1 AND 31
+        ),
+
+        dia_pago_2 INTEGER CHECK (
+          dia_pago_2 IS NULL OR dia_pago_2 BETWEEN 1 AND 31
+        ),
+
+        estado TEXT NOT NULL DEFAULT 'ACTIVA'
+          CHECK (estado IN ('ACTIVA', 'INACTIVA')),
+
+        fecha_registro TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+        -- Valida las fechas y los días según la periodicidad seleccionada.
+CHECK (
+  fecha_referencia IS NOT NULL
+  AND dia_pago_1 IS NULL
+  AND (
+    (
+      periodicidad = 'QUINCENAL_CALENDARIO'
+      AND dia_pago_2 IS NOT NULL
+    )
+    OR
+    (
+      periodicidad IN (
+        'SEMANAL',
+        'QUINCENAL_14_DIAS',
+        'MENSUAL'
+      )
+      AND dia_pago_2 IS NULL
+    )
+  )
+),
+
+        FOREIGN KEY (id_usuario)
+          REFERENCES usuario(id_usuario)
+          ON DELETE CASCADE
+      )
+    ''');
+
+    // Evita que un usuario tenga dos configuraciones activas simultáneamente.
+    await db.execute('''
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_ingreso_fijo_config_activa
+      ON ingreso_fijo_configuracion(id_usuario)
+      WHERE estado = 'ACTIVA'
+    ''');
+
+    // Facilita las consultas de configuraciones por usuario.
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_ingreso_fijo_config_usuario
+      ON ingreso_fijo_configuracion(id_usuario)
+    ''');
+
+    // Almacena cada pago programado y su estado de recepción.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS ingreso_fijo_recepcion (
+        id_recepcion INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_configuracion INTEGER NOT NULL,
+
+        fecha_programada_original TEXT NOT NULL,
+        fecha_programada TEXT NOT NULL,
+
+        monto_esperado REAL NOT NULL CHECK (monto_esperado > 0),
+
+        estado TEXT NOT NULL DEFAULT 'PENDIENTE'
+          CHECK (
+            estado IN (
+              'PENDIENTE',
+              'PARCIAL',
+              'RECIBIDO',
+              'CANCELADA'
+            )
+          ),
+
+        fecha_generacion TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        fecha_cancelacion TEXT,
+
+        UNIQUE (id_configuracion, fecha_programada_original),
+
+        FOREIGN KEY (id_configuracion)
+          REFERENCES ingreso_fijo_configuracion(id_configuracion)
+          ON DELETE CASCADE
+      )
+    ''');
+
+    // Facilita la búsqueda de pagos pertenecientes a una configuración.
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_ingreso_fijo_recepcion_config
+      ON ingreso_fijo_recepcion(id_configuracion)
+    ''');
+
+    // Facilita la consulta de pagos pendientes según su fecha programada.
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_ingreso_fijo_recepcion_estado_fecha
+      ON ingreso_fijo_recepcion(estado, fecha_programada)
+    ''');
+
+    // Registra cada recepción de dinero asociada a un pago fijo.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS ingreso_fijo_abono (
+        id_abono INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_recepcion INTEGER NOT NULL,
+
+        monto_total_recibido REAL NOT NULL
+          CHECK (monto_total_recibido > 0),
+
+        monto_aplicado REAL NOT NULL
+          CHECK (monto_aplicado > 0),
+
+        monto_excedente REAL NOT NULL DEFAULT 0
+          CHECK (monto_excedente >= 0),
+
+        fecha_recepcion TEXT NOT NULL,
+        fecha_registro TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+        id_ingreso_fijo INTEGER NOT NULL,
+        id_ingreso_adicional INTEGER,
+
+        CHECK (monto_total_recibido >= monto_aplicado),
+
+        FOREIGN KEY (id_recepcion)
+          REFERENCES ingreso_fijo_recepcion(id_recepcion)
+          ON DELETE RESTRICT,
+
+        FOREIGN KEY (id_ingreso_fijo)
+          REFERENCES ingreso(id_ingreso)
+          ON DELETE RESTRICT,
+
+        FOREIGN KEY (id_ingreso_adicional)
+          REFERENCES ingreso(id_ingreso)
+          ON DELETE RESTRICT
+      )
+    ''');
+
+    // Facilita la consulta de abonos correspondientes a cada recepción.
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_ingreso_fijo_abono_recepcion
+      ON ingreso_fijo_abono(id_recepcion)
+    ''');
   }
 
   /// Crea un índice único para evitar UID de Firebase duplicados.
@@ -431,6 +605,14 @@ class DatabaseHelper {
       db,
       'notificacion',
       'eliminada',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+
+    // Identifica las notificaciones ya presentadas dentro de la aplicación.
+    await _addColumnIfMissing(
+      db,
+      'notificacion',
+      'mostrada_en_app',
       'INTEGER NOT NULL DEFAULT 0',
     );
 
@@ -695,5 +877,85 @@ class DatabaseHelper {
     final Database db = await database;
 
     return await db.transaction(action);
+  }
+
+  /// Reconstruye la tabla de abonos para proteger sus relaciones.
+  Future<void> _migrateFixedIncomeAbonoDeleteRules(Database db) async {
+    // Crea una tabla temporal con las nuevas restricciones.
+    await db.execute('''
+      CREATE TABLE ingreso_fijo_abono_nueva (
+        id_abono INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_recepcion INTEGER NOT NULL,
+
+        monto_total_recibido REAL NOT NULL
+          CHECK (monto_total_recibido > 0),
+
+        monto_aplicado REAL NOT NULL
+          CHECK (monto_aplicado > 0),
+
+        monto_excedente REAL NOT NULL DEFAULT 0
+          CHECK (monto_excedente >= 0),
+
+        fecha_recepcion TEXT NOT NULL,
+        fecha_registro TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+        id_ingreso_fijo INTEGER NOT NULL,
+        id_ingreso_adicional INTEGER,
+
+        CHECK (monto_total_recibido >= monto_aplicado),
+
+        FOREIGN KEY (id_recepcion)
+          REFERENCES ingreso_fijo_recepcion(id_recepcion)
+          ON DELETE RESTRICT,
+
+        FOREIGN KEY (id_ingreso_fijo)
+          REFERENCES ingreso(id_ingreso)
+          ON DELETE RESTRICT,
+
+        FOREIGN KEY (id_ingreso_adicional)
+          REFERENCES ingreso(id_ingreso)
+          ON DELETE RESTRICT
+      )
+    ''');
+
+    // Copia los registros existentes a la nueva estructura.
+    await db.execute('''
+      INSERT INTO ingreso_fijo_abono_nueva (
+        id_abono,
+        id_recepcion,
+        monto_total_recibido,
+        monto_aplicado,
+        monto_excedente,
+        fecha_recepcion,
+        fecha_registro,
+        id_ingreso_fijo,
+        id_ingreso_adicional
+      )
+      SELECT
+        id_abono,
+        id_recepcion,
+        monto_total_recibido,
+        monto_aplicado,
+        monto_excedente,
+        fecha_recepcion,
+        fecha_registro,
+        id_ingreso_fijo,
+        id_ingreso_adicional
+      FROM ingreso_fijo_abono
+    ''');
+
+    // Sustituye la tabla anterior por la nueva.
+    await db.execute('DROP TABLE ingreso_fijo_abono');
+
+    await db.execute('''
+      ALTER TABLE ingreso_fijo_abono_nueva
+      RENAME TO ingreso_fijo_abono
+    ''');
+
+    // Recupera el índice de consultas por recepción.
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_ingreso_fijo_abono_recepcion
+      ON ingreso_fijo_abono(id_recepcion)
+    ''');
   }
 }

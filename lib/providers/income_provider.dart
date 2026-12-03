@@ -105,6 +105,19 @@ class IncomeProvider extends ChangeNotifier {
     );
   }
 
+  /// Obtiene el total de ingresos fijos confirmados de un período.
+  Future<double> getFixedIncomeTotalByPeriod(
+    int idUsuario,
+    String fechaInicio,
+    String fechaFin,
+  ) async {
+    return await _incomeService.getFixedIncomeTotalByPeriod(
+      idUsuario,
+      fechaInicio,
+      fechaFin,
+    );
+  }
+
   IncomeModel? _fixedIncome;
 
   List<IncomeModel> _additionalIncomes = [];

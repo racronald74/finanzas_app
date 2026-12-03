@@ -109,4 +109,32 @@ class IncomeRepository {
 
     return result.map((e) => IncomeModel.fromMap(e)).toList();
   }
+
+  /// Obtiene el total de ingresos fijos confirmados dentro de un período.
+  ///
+  /// Solo suma movimientos FIJO registrados en la tabla ingreso.
+  /// La fecha de inicio se incluye y la fecha de fin no se incluye.
+  Future<double> getFixedIncomeTotalByPeriod(
+    int idUsuario,
+    String fechaInicio,
+    String fechaFin,
+  ) async {
+    final db = await DatabaseHelper.instance.database;
+
+    // Consulta la suma de los ingresos fijos del período.
+    final result = await db.rawQuery(
+      '''
+      SELECT COALESCE(SUM(monto), 0) AS total
+      FROM ingreso
+      WHERE id_usuario = ?
+        AND tipo = ?
+        AND fecha >= ?
+        AND fecha < ?
+      ''',
+      [idUsuario, 'FIJO', fechaInicio, fechaFin],
+    );
+
+    // Devuelve cero cuando todavía no existen ingresos fijos.
+    return (result.first['total'] as num).toDouble();
+  }
 }

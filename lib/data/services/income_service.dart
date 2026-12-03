@@ -57,6 +57,19 @@ class IncomeService {
     );
   }
 
+  /// Obtiene el total de ingresos fijos confirmados dentro de un período.
+  Future<double> getFixedIncomeTotalByPeriod(
+    int idUsuario,
+    String fechaInicio,
+    String fechaFin,
+  ) async {
+    return await _repository.getFixedIncomeTotalByPeriod(
+      idUsuario,
+      fechaInicio,
+      fechaFin,
+    );
+  }
+
   void _validateIncome(IncomeModel income) {
     if (income.monto <= 0) {
       throw ArgumentError('El monto debe ser mayor a cero');

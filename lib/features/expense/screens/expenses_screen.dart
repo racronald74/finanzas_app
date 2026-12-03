@@ -141,10 +141,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
     final currentPeriodStart = DateTime(now.year, now.month, 1);
 
+    // Define el final del período actual.
+    final currentPeriodEnd = DateTime(now.year, now.month + 1, 1);
+
+    // Consulta únicamente los ingresos fijos confirmados del mes.
+    final fixedIncome = await incomeProvider.getFixedIncomeTotalByPeriod(
+      usuario.idUsuario!,
+      currentPeriodStart.toIso8601String(),
+      currentPeriodEnd.toIso8601String(),
+    );
     final initialBalance = await budgetProvider.calculateInitialBalance(
       idUsuario: usuario.idUsuario!,
       currentPeriodStart: currentPeriodStart,
-      fixedIncome: usuario.ingresoFijoMensual,
       registrationDate: DateTime.parse(usuario.fechaRegistro),
     );
 
@@ -152,7 +160,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
     budgetProvider.updateBudget(
       initialBalance: initialBalance,
-      fixedIncome: usuario.ingresoFijoMensual,
+      // Utiliza el ingreso fijo realmente recibido.
+      fixedIncome: fixedIncome,
       additionalIncome: incomeProvider.currentMonthAdditionalIncome,
       totalExpenses: expenseProvider.totalExpenses,
       totalSavings: 0,

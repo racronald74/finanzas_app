@@ -15,6 +15,11 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/expense_provider.dart';
 import '../../../providers/income_provider.dart';
 import '../../../providers/budget_provider.dart';
+// Provider de ingresos fijos.
+import '../../../providers/fixed_income_provider.dart';
+
+// Provider de notificaciones.
+import '../../../providers/notification_provider.dart';
 import '../../reportes/screens/reports_screen.dart';
 import '../../notificaciones/screens/notifications_screen.dart';
 import '../../notificaciones/screens/notification_settings_screen.dart';
@@ -87,10 +92,19 @@ class _MainScreenState extends State<MainScreen> {
     final now = DateTime.now();
     final currentPeriodStart = DateTime(now.year, now.month, 1);
 
+    // Define el final del período actual.
+    final currentPeriodEnd = DateTime(now.year, now.month + 1, 1);
+
+    // Consulta los ingresos fijos realmente confirmados.
+    final fixedIncome = await incomeProvider.getFixedIncomeTotalByPeriod(
+      usuario.idUsuario!,
+      currentPeriodStart.toIso8601String(),
+      currentPeriodEnd.toIso8601String(),
+    );
+
     final initialBalance = await budgetProvider.calculateInitialBalance(
       idUsuario: usuario.idUsuario!,
       currentPeriodStart: currentPeriodStart,
-      fixedIncome: usuario.ingresoFijoMensual,
       registrationDate: DateTime.parse(usuario.fechaRegistro),
     );
 
@@ -99,7 +113,8 @@ class _MainScreenState extends State<MainScreen> {
     // Actualiza el resumen financiero compartido por Ingresos y Gastos.
     budgetProvider.updateBudget(
       initialBalance: initialBalance,
-      fixedIncome: usuario.ingresoFijoMensual,
+      // Utiliza únicamente los ingresos fijos recibidos.
+      fixedIncome: fixedIncome,
       additionalIncome: incomeProvider.currentMonthAdditionalIncome,
       totalExpenses: expenseProvider.totalExpenses,
       totalSavings: 0,
@@ -133,10 +148,19 @@ class _MainScreenState extends State<MainScreen> {
 
     final currentPeriodStart = DateTime(now.year, now.month, 1);
 
+    // Define el final del período actual.
+    final currentPeriodEnd = DateTime(now.year, now.month + 1, 1);
+
+    // Consulta los ingresos fijos realmente confirmados.
+    final fixedIncome = await incomeProvider.getFixedIncomeTotalByPeriod(
+      usuario.idUsuario!,
+      currentPeriodStart.toIso8601String(),
+      currentPeriodEnd.toIso8601String(),
+    );
+
     final initialBalance = await budgetProvider.calculateInitialBalance(
       idUsuario: usuario.idUsuario!,
       currentPeriodStart: currentPeriodStart,
-      fixedIncome: usuario.ingresoFijoMensual,
       registrationDate: DateTime.parse(usuario.fechaRegistro),
     );
 
@@ -144,7 +168,8 @@ class _MainScreenState extends State<MainScreen> {
 
     budgetProvider.updateBudget(
       initialBalance: initialBalance,
-      fixedIncome: usuario.ingresoFijoMensual,
+      // Utiliza únicamente los ingresos fijos recibidos.
+      fixedIncome: fixedIncome,
       additionalIncome: incomeProvider.currentMonthAdditionalIncome,
       totalExpenses: expenseProvider.totalExpenses,
       totalSavings: 0,
@@ -288,10 +313,13 @@ class _MainScreenState extends State<MainScreen> {
       ),
     ];
 
-    // Carga los datos del Dashboard después de construir la pantalla.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
+        // Actualiza la información del Dashboard.
         _refreshDashboard();
+
+        // Comprueba las notificaciones de ingresos fijos.
+        _checkFixedIncomeNotifications();
       }
     });
   }
@@ -507,5 +535,173 @@ class _MainScreenState extends State<MainScreen> {
       _showNotificationSettings = false;
       _showNotifications = true;
     });
+  }
+
+  /// Comprueba si existen nuevas notificaciones de ingresos fijos
+  /// y presenta un diálogo por cada una que aún no se haya mostrado.
+  Future<void> _checkFixedIncomeNotifications() async {
+    // Obtiene el usuario autenticado.
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+
+    final usuario = authProvider.currentUser;
+
+    if (usuario == null) return;
+
+    final idUsuario = usuario.idUsuario!;
+
+    // Obtiene los providers necesarios.
+    final fixedIncomeProvider = Provider.of<FixedIncomeProvider>(
+      context,
+      listen: false,
+    );
+
+    final notificationProvider = Provider.of<NotificationProvider>(
+      context,
+      listen: false,
+    );
+
+    // Genera las recepciones vencidas y sus notificaciones.
+    await fixedIncomeProvider.generateDueReceipts(idUsuario);
+
+    // Consulta las notificaciones que todavía no se han presentado.
+    final pendingNotifications = await notificationProvider
+        .loadPendingAppNotifications(idUsuario);
+
+    if (!mounted || pendingNotifications.isEmpty) return;
+
+    // Presenta cada notificación pendiente una sola vez.
+    for (final notification in pendingNotifications) {
+      if (!mounted) return;
+
+      // Marca la notificación antes de mostrarla para evitar duplicados.
+      final marked = await notificationProvider.markAsShownInApp(
+        idNotificacion: notification.idNotificacion!,
+        idUsuario: idUsuario,
+      );
+
+      if (!marked || !mounted) continue;
+
+      // Muestra el aviso personalizado y centrado dentro de la aplicación.
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          // Obtiene los colores principales del tema de la aplicación.
+          final primaryColor = Theme.of(context).colorScheme.primary;
+
+          return Dialog(
+            // Personaliza los bordes y el fondo del diálogo.
+            backgroundColor: Theme.of(context).colorScheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(28),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Icono de billetera dentro de un círculo.
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      color: primaryColor.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.account_balance_wallet_outlined,
+                      color: primaryColor,
+                      size: 32,
+                    ),
+                  ),
+
+                  const SizedBox(height: 18),
+
+                  // Título principal del aviso.
+                  const Text(
+                    'Ingreso fijo pendiente',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.w600),
+                  ),
+
+                  const SizedBox(height: 14),
+
+                  // Mensaje de la notificación.
+                  Text(
+                    notification.mensaje,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Theme.of(context).colorScheme.onSurface,
+                      height: 1.5,
+                    ),
+                  ),
+
+                  const SizedBox(height: 22),
+
+                  // Recuadro informativo para el usuario.
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'RECUERDA',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        const Text(
+                          'Registra la recepción cuando recibas el dinero '
+                          'para mantener actualizado tu saldo.',
+                          style: TextStyle(fontSize: 13, height: 1.5),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 22),
+
+                  // Botón para cerrar el aviso.
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        Navigator.of(dialogContext).pop();
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primaryColor,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'Entendido',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    }
   }
 }

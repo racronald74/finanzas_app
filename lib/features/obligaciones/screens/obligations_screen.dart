@@ -435,7 +435,6 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                               .calculateInitialBalance(
                                 idUsuario: usuario.idUsuario!,
                                 currentPeriodStart: currentPeriodStart,
-                                fixedIncome: usuario.ingresoFijoMensual,
                                 registrationDate: DateTime.parse(
                                   usuario.fechaRegistro,
                                 ),

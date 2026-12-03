@@ -13,10 +13,6 @@ class ReportService {
     required DateTime fechaFin,
     required double ingresoFijoActual,
   }) async {
-    // Normaliza las fechas para trabajar con meses completos.
-    final primerMes = DateTime(fechaInicio.year, fechaInicio.month);
-    final ultimoMes = DateTime(fechaFin.year, fechaFin.month);
-
     // Consulta los ingresos y gastos del período.
     final incomes = await _reportRepository.getIncomesByPeriod(
       idUsuario: idUsuario,
@@ -39,34 +35,16 @@ class ReportService {
       }
     }
 
-    // Calcula el ingreso fijo de cada mes del período.
-    // No incluye meses futuros ni meses anteriores al primer historial.
+    // Calcula los ingresos fijos efectivamente recibidos.
     double ingresosFijos = 0;
 
-    // Obtiene el último mes que puede contabilizarse.
-    final hoy = DateTime.now();
-    final ultimoMesDisponible = DateTime(hoy.year, hoy.month);
-
-    DateTime mesActual = primerMes;
-
-    while (!mesActual.isAfter(ultimoMes) &&
-        !mesActual.isAfter(ultimoMesDisponible)) {
-      // Consulta el ingreso fijo vigente para este mes.
-      final history = await _reportRepository.getFixedIncomeByPeriod(
-        idUsuario: idUsuario,
-        periodStart: mesActual,
-      );
-
-      // Solo contabiliza el ingreso cuando existe historial.
-      if (history != null) {
-        ingresosFijos += history.monto;
+    for (final income in incomes) {
+      if (income.tipo == 'FIJO') {
+        ingresosFijos += income.monto;
       }
-
-      // Avanza al siguiente mes.
-      mesActual = DateTime(mesActual.year, mesActual.month + 1);
     }
 
-    // Calcula el total de ingresos.
+    // Calcula el total de ingresos del período.
     final totalIngresos = ingresosFijos + ingresosAdicionales;
 
     // Calcula el total de gastos.

@@ -125,6 +125,44 @@ class NotificationProvider extends ChangeNotifier {
     }
   }
 
+  /// Consulta las notificaciones de ingresos fijos pendientes de mostrar.
+  Future<List<NotificationModel>> loadPendingAppNotifications(
+    int idUsuario,
+  ) async {
+    try {
+      // Recupera los avisos que todavía no se han presentado.
+      return await _notificationService.listarNotificacionesPendientesEnApp(
+        idUsuario,
+      );
+    } catch (e) {
+      // Conserva el error para facilitar su diagnóstico.
+      _errorMessage = e.toString();
+      notifyListeners();
+      return [];
+    }
+  }
+
+  /// Marca una notificación como presentada dentro de la aplicación.
+  Future<bool> markAsShownInApp({
+    required int idNotificacion,
+    required int idUsuario,
+  }) async {
+    try {
+      // Actualiza el indicador de presentación en la base de datos.
+      final result = await _notificationService.marcarComoMostradaEnApp(
+        idNotificacion: idNotificacion,
+        idUsuario: idUsuario,
+      );
+
+      return result > 0;
+    } catch (e) {
+      // Registra cualquier error durante la actualización.
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// Genera una nueva notificación.
   Future<bool> createNotification({
     required int idUsuario,

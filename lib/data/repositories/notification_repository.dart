@@ -80,6 +80,30 @@ class NotificationRepository {
     return result.map((item) => NotificationModel.fromMap(item)).toList();
   }
 
+  /// Obtiene las notificaciones de ingresos fijos pendientes de mostrar.
+  Future<List<NotificationModel>> getPendingAppNotifications(
+    int idUsuario,
+  ) async {
+    // Obtiene la conexión con la base de datos.
+    final Database db = await _databaseHelper.database;
+
+    // Consulta las notificaciones que todavía no se han presentado.
+    final result = await db.query(
+      'notificacion',
+      where: '''
+        id_usuario = ?
+        AND tipo = ?
+        AND mostrada_en_app = 0
+        AND eliminada = 0
+      ''',
+      whereArgs: [idUsuario, 'ingreso_fijo'],
+      orderBy: 'fecha ASC, id_notificacion ASC',
+    );
+
+    // Convierte los registros encontrados en modelos.
+    return result.map((item) => NotificationModel.fromMap(item)).toList();
+  }
+
   /// Obtiene las notificaciones que ya fueron leídas.
   Future<List<NotificationModel>> getReadNotifications(int idUsuario) async {
     final Database db = await _databaseHelper.database;
@@ -92,6 +116,27 @@ class NotificationRepository {
     );
 
     return result.map((item) => NotificationModel.fromMap(item)).toList();
+  }
+
+  /// Marca una notificación como presentada dentro de la aplicación.
+  Future<int> markAsShownInApp({
+    required int idNotificacion,
+    required int idUsuario,
+  }) async {
+    // Obtiene la conexión con la base de datos.
+    final Database db = await _databaseHelper.database;
+
+    // Actualiza únicamente la notificación del usuario correspondiente.
+    return await db.update(
+      'notificacion',
+      {'mostrada_en_app': 1},
+      where: '''
+        id_notificacion = ?
+        AND id_usuario = ?
+        AND mostrada_en_app = 0
+      ''',
+      whereArgs: [idNotificacion, idUsuario],
+    );
   }
 
   /// Marca una notificación como leída.

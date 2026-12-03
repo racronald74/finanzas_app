@@ -7,15 +7,18 @@ import '../../../data/models/income_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/income_provider.dart';
 import 'add_income_screen.dart';
-
+import 'package:intl/intl.dart';
 import '../../../providers/expense_provider.dart';
 import '../../../providers/budget_provider.dart';
 import '../widgets/income_header.dart';
-import 'package:intl/intl.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import '../../../data/repositories/fixed_income_history_repository.dart';
+
 import '../../../data/models/budget_summary.dart';
 import '../../../data/services/period_service.dart';
+
+/// Pantalla que muestra los ingresos del usuario y permite agregar, editar o eliminar ingresos adicionales.
+import '../../../providers/fixed_income_provider.dart';
+import 'fixed_income_screen.dart';
 
 // Pantalla que muestra los ingresos del usuario y permite agregar, editar o eliminar ingresos adicionales.
 class IncomesScreen extends StatefulWidget {
@@ -44,15 +47,16 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
   /// Mes y año actualmente seleccionados.
   DateTime _selectedPeriod = DateTime.now();
+
+  // Almacena los ingresos fijos y adicionales del período seleccionado.
+  List<IncomeModel> _selectedPeriodIncomes = [];
+
   @override
   void initState() {
     super.initState();
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _loadIncomeData();
-
-      // Carga el sueldo correspondiente al período seleccionado.
-      await _loadFixedIncomeForSelectedPeriod();
 
       // Carga el presupuesto correspondiente al período seleccionado.
       await _loadBudgetForSelectedPeriod();
@@ -125,8 +129,8 @@ class _IncomesScreenState extends State<IncomesScreen> {
       _selectedPeriod = DateTime(selectedDate.year, selectedDate.month);
     });
 
-    // Carga el ingreso fijo correspondiente al nuevo período.
-    await _loadFixedIncomeForSelectedPeriod();
+    // Carga los movimientos del nuevo período.
+    await _loadIncomesForSelectedPeriod();
 
     // Carga el presupuesto correspondiente al nuevo período.
     await _loadBudgetForSelectedPeriod();
@@ -158,14 +162,25 @@ class _IncomesScreenState extends State<IncomesScreen> {
       listen: false,
     );
 
+    // Carga la configuración y las recepciones de ingreso fijo.
+    final fixedIncomeProvider = Provider.of<FixedIncomeProvider>(
+      context,
+      listen: false,
+    );
+
     final user = authProvider.currentUser;
 
     if (user == null) return;
 
     // Carga los ingresos.
     await incomeProvider.loadIncomeData(user.idUsuario!);
+
+    // Actualiza el historial del período seleccionado.
+    await _loadIncomesForSelectedPeriod();
     // Carga los gastos.
     await expenseProvider.loadExpenses(user.idUsuario!);
+
+    await fixedIncomeProvider.loadData(user.idUsuario!);
 
     // Verifica que la pantalla siga activa.
     if (!mounted) return;
@@ -174,15 +189,51 @@ class _IncomesScreenState extends State<IncomesScreen> {
     await _refreshBudget();
   }
 
+  /// Carga los ingresos fijos y adicionales del período seleccionado.
+  Future<void> _loadIncomesForSelectedPeriod() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
+
+    final user = authProvider.currentUser;
+
+    if (user == null) return;
+
+    // Define el rango de fechas del período seleccionado.
+    final periodStart = DateTime(
+      _selectedPeriod.year,
+      _selectedPeriod.month,
+      1,
+    );
+
+    final periodEnd = DateTime(
+      _selectedPeriod.year,
+      _selectedPeriod.month + 1,
+      1,
+    );
+
+    // Recupera todos los movimientos registrados en ese período.
+    final incomes = await incomeProvider.loadIncomesByPeriod(
+      user.idUsuario!,
+      periodStart.toIso8601String(),
+      periodEnd.toIso8601String(),
+    );
+
+    if (!mounted) return;
+
+    setState(() {
+      _selectedPeriodIncomes = incomes;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final authProvider = Provider.of<AuthProvider>(context);
     final incomeProvider = Provider.of<IncomeProvider>(context);
     final budgetProvider = Provider.of<BudgetProvider>(context);
 
-    final filteredIncomes = _getFilteredIncomes(
-      incomeProvider.additionalIncomes,
-    );
+    final fixedIncomeProvider = Provider.of<FixedIncomeProvider>(context);
+
+    // Obtiene los ingresos fijos y adicionales del período seleccionado.
+    final filteredIncomes = _getFilteredIncomes(_selectedPeriodIncomes);
 
     final currentDate = DateTime.now();
 
@@ -190,9 +241,16 @@ class _IncomesScreenState extends State<IncomesScreen> {
         _selectedPeriod.year == currentDate.year &&
         _selectedPeriod.month == currentDate.month;
 
-    final fixedIncome = isCurrentPeriod
-        ? authProvider.currentUser?.ingresoFijoMensual ?? 0
-        : _selectedPeriodFixedIncome ?? 0;
+    // Obtiene el monto esperado de la configuración de ingreso fijo activa.
+    final fixedIncome = fixedIncomeProvider.activeConfig?.monto ?? 0;
+
+    // Obtiene la próxima fecha programada de recepción.
+    final nextScheduledDate = fixedIncomeProvider.nextScheduledDate;
+
+    // Formatea la fecha para mostrarla en la tarjeta.
+    final nextScheduledDateText = nextScheduledDate == null
+        ? 'Sin próxima recepción programada'
+        : 'Próxima recepción: ${DateFormat('dd/MM/yyyy', 'es_CO').format(nextScheduledDate)}';
 
     final availableBudget = isCurrentPeriod
         ? budgetProvider.summary.availableBudget
@@ -222,136 +280,260 @@ class _IncomesScreenState extends State<IncomesScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Card(
-                            color: Colors.white,
-                            elevation: highContrast ? 0 : null,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              side: highContrast
-                                  ? const BorderSide(
-                                      color: Colors.black,
-                                      width: 2,
-                                    )
-                                  : BorderSide.none,
+                    // Tarjeta de ingreso fijo.
+                    Card(
+                      color: Colors.white,
+                      elevation: highContrast ? 0 : 2,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: highContrast
+                            ? const BorderSide(color: Colors.black, width: 2)
+                            : BorderSide.none,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                // Icono representativo del ingreso fijo.
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: primaryColor.withValues(alpha: 0.10),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Icon(
+                                    Icons.account_balance_wallet_outlined,
+                                    size: 28,
+                                    color: primaryColor,
+                                  ),
+                                ),
+
+                                const SizedBox(width: 12),
+
+                                // Título y próxima fecha de recepción.
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Ingreso fijo',
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600,
+                                          color: textColor,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        nextScheduledDateText,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: highContrast
+                                              ? Colors.black
+                                              : Colors.grey[600],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+
+                                // Separador vertical entre la información y el monto.
+                                Container(
+                                  height: 55,
+                                  width: 1,
+                                  color: Colors.grey.shade300,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                ),
+
+                                // Monto del ingreso fijo.
+                                Flexible(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      const Text(
+                                        'Monto',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          _formatCurrency(fixedIncome),
+                                          style: TextStyle(
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.bold,
+                                            color: primaryColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
+
+                            const SizedBox(height: 16),
+
+                            // Botón para configurar o administrar el ingreso fijo.
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton(
+                                onPressed: _openFixedIncome,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: primaryColor,
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(Icons.edit_outlined, size: 18),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: Text(
+                                        fixedIncomeProvider.activeConfig == null
+                                            ? 'Configurar ingreso fijo'
+                                            : 'Administrar ingreso fijo',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Icon(
+                                      Icons.arrow_forward_ios,
+                                      size: 14,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    // Tarjeta de total disponible.
+                    Card(
+                      color: Colors.white,
+                      elevation: highContrast ? 0 : 2,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: highContrast
+                            ? const BorderSide(color: Colors.black, width: 2)
+                            : BorderSide.none,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 16,
+                        ),
+                        child: Row(
+                          children: [
+                            // Información del saldo disponible.
+                            Expanded(
                               child: Column(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceEvenly,
-                                crossAxisAlignment: CrossAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Ingreso fijo',
+                                    'Total disponible',
                                     style: TextStyle(
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 14,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
                                       color: textColor,
                                     ),
                                   ),
-
+                                  const SizedBox(height: 7),
                                   FittedBox(
                                     fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      _formatCurrency(fixedIncome),
-                                      style: TextStyle(
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.bold,
-                                        color: primaryColor,
-                                      ),
-                                    ),
-                                  ),
-
-                                  TextButton(
-                                    onPressed: _editFixedIncome,
-                                    style: TextButton.styleFrom(
-                                      minimumSize: Size.zero,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2,
-                                      ),
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                    ),
-                                    child: const Text(
-                                      'Modificar',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        decoration: TextDecoration.underline,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(width: 12),
-
-                        Expanded(
-                          child: Card(
-                            color: Colors.white,
-                            elevation: highContrast ? 0 : null,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              side: highContrast
-                                  ? const BorderSide(
-                                      color: Colors.black,
-                                      width: 2,
-                                    )
-                                  : BorderSide.none,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Column(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceEvenly,
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  const Text(
-                                    'Total disponible',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
                                     child: Text(
                                       _formatCurrency(availableBudget),
                                       style: TextStyle(
-                                        fontSize: 24,
+                                        fontSize: 25,
                                         fontWeight: FontWeight.bold,
                                         color: highContrast
                                             ? const Color(0xFF003B8E)
-                                            : Colors.green,
+                                            : Colors.green.shade700,
                                       ),
                                     ),
                                   ),
-
+                                  const SizedBox(height: 5),
                                   Text(
                                     isCurrentPeriod
                                         ? 'Este mes + saldos anteriores'
                                         : 'Saldo del período seleccionado',
-                                    textAlign: TextAlign.center,
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 11,
                                       color: highContrast
                                           ? Colors.black
-                                          : Colors.grey,
+                                          : Colors.grey[600],
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                          ),
+
+                            const SizedBox(width: 12),
+
+                            // Ilustración decorativa de monedas.
+                            Container(
+                              width: 70,
+                              height: 70,
+                              decoration: BoxDecoration(
+                                color: highContrast
+                                    ? Colors.white
+                                    : Colors.green.shade50,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Positioned(
+                                    right: 12,
+                                    top: 12,
+                                    child: Icon(
+                                      Icons.monetization_on,
+                                      size: 28,
+                                      color: highContrast
+                                          ? const Color(0xFF003B8E)
+                                          : Colors.amber.shade600,
+                                    ),
+                                  ),
+                                  Positioned(
+                                    left: 10,
+                                    bottom: 10,
+                                    child: Icon(
+                                      Icons.monetization_on,
+                                      size: 38,
+                                      color: highContrast
+                                          ? const Color(0xFF003B8E)
+                                          : Colors.green.shade600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
 
                     const SizedBox(height: 8),
@@ -404,7 +586,7 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
                     // Historial de ingresos adicionales.
                     Text(
-                      'Historial de ingresos adicionales',
+                      'Historial de ingresos',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w500,
@@ -482,37 +664,10 @@ class _IncomesScreenState extends State<IncomesScreen> {
                             )
                           : ListView.builder(
                               padding: EdgeInsets.zero,
-
-                              // Se reserva la primera posición para el ingreso fijo
-                              // correspondiente al período seleccionado.
-                              itemCount:
-                                  filteredIncomes.length +
-                                  (!isCurrentPeriod &&
-                                          _selectedPeriodFixedIncome != null
-                                      ? 1
-                                      : 0),
-
+                              itemCount: filteredIncomes.length,
                               itemBuilder: (context, index) {
-                                // Muestra primero el ingreso fijo histórico.
-                                if (!isCurrentPeriod &&
-                                    _selectedPeriodFixedIncome != null &&
-                                    index == 0) {
-                                  return _fixedIncomeHistoryTile(
-                                    _selectedPeriodFixedIncome!,
-                                  );
-                                }
-
-                                // Ajusta el índice porque el primer elemento
-                                // corresponde al ingreso fijo.
-                                final incomeIndex =
-                                    !isCurrentPeriod &&
-                                        _selectedPeriodFixedIncome != null
-                                    ? index - 1
-                                    : index;
-
-                                return _incomeTile(
-                                  filteredIncomes[incomeIndex],
-                                );
+                                // Muestra cada movimiento del período seleccionado.
+                                return _incomeTile(filteredIncomes[index]);
                               },
                             ),
                     ),
@@ -571,85 +726,6 @@ class _IncomesScreenState extends State<IncomesScreen> {
     return '${date.day.toString().padLeft(2, '0')}/'
         '${date.month.toString().padLeft(2, '0')}/'
         '${date.year}';
-  }
-
-  /// Construye la tarjeta del ingreso fijo correspondiente
-  /// al período seleccionado.
-  Widget _fixedIncomeHistoryTile(double monto) {
-    final bool highContrast = _isHighContrast(context);
-    final Color textColor = highContrast ? Colors.black : Colors.black87;
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      color: Colors.white,
-      elevation: highContrast ? 0 : null,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: highContrast
-            ? const BorderSide(color: Colors.black, width: 2)
-            : BorderSide.none,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 26,
-              backgroundColor: highContrast
-                  ? Colors.white
-                  : const Color(0xFFC7DFDE),
-              child: Icon(
-                Iconsax.money_recive,
-                size: 30,
-                color: highContrast ? const Color(0xFF003B8E) : Colors.green,
-              ),
-            ),
-
-            const SizedBox(width: 16),
-
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Ingreso fijo',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-                  ),
-
-                  const SizedBox(height: 4),
-
-                  Text(
-                    'Ingreso fijo mensual del período',
-                    style: TextStyle(color: textColor),
-                  ),
-
-                  const SizedBox(height: 4),
-
-                  Text(
-                    '${_selectedPeriod.month.toString().padLeft(2, '0')}/'
-                    '${_selectedPeriod.year}',
-                    style: TextStyle(
-                      color: highContrast ? Colors.black : Colors.grey,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(width: 12),
-
-            Text(
-              _formatCurrency(monto),
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: highContrast ? const Color(0xFF003B8E) : Colors.green,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Widget _incomeTile(IncomeModel income) {
@@ -743,77 +819,50 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
                 const SizedBox(height: 12),
 
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      constraints: const BoxConstraints(),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        Iconsax.edit,
-                        size: 28,
-                        color: highContrast ? const Color(0xFF003B8E) : null,
-                      ),
-                      onPressed: () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                AddIncomeScreen(initialIncome: income),
-                          ),
-                        );
+                // Los movimientos adicionales pueden editarse y eliminarse.
+                // Los movimientos fijos generados por el sistema son históricos.
+                if (income.tipo == 'ADICIONAL')
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        constraints: const BoxConstraints(),
+                        padding: EdgeInsets.zero,
+                        icon: Icon(
+                          Iconsax.edit,
+                          size: 28,
+                          color: highContrast ? const Color(0xFF003B8E) : null,
+                        ),
+                        onPressed: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  AddIncomeScreen(initialIncome: income),
+                            ),
+                          );
 
-                        if (!mounted) return;
-                        await _loadIncomeData();
-                      },
-                    ),
-
-                    IconButton(
-                      constraints: const BoxConstraints(),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        Iconsax.trash,
-                        size: 28,
-                        color: highContrast ? Colors.black : Colors.red,
+                          if (!mounted) return;
+                          await _loadIncomeData();
+                        },
                       ),
-                      onPressed: () => _confirmDelete(income),
-                    ),
-                  ],
-                ),
+                      IconButton(
+                        constraints: const BoxConstraints(),
+                        padding: EdgeInsets.zero,
+                        icon: Icon(
+                          Iconsax.trash,
+                          size: 28,
+                          color: highContrast ? Colors.black : Colors.red,
+                        ),
+                        onPressed: () => _confirmDelete(income),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ],
         ),
       ),
-    );
-  }
-
-  Future<void> _editFixedIncome() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final initialValue =
-        authProvider.currentUser?.ingresoFijoMensual.toString() ?? '0';
-
-    final result = await showDialog<double>(
-      context: context,
-      builder: (_) => _FixedIncomeDialog(initialValue: initialValue),
-    );
-
-    if (result == null) return;
-    if (!mounted) return;
-
-    await Future<void>.delayed(Duration.zero);
-    if (!mounted) return;
-
-    final success = await authProvider.updateFixedIncome(result);
-
-    if (!mounted) return;
-
-    if (success) {
-      await _loadIncomeData();
-    }
-
-    _showMessage(
-      success ? 'Ingreso fijo actualizado' : 'No fue posible actualizar',
     );
   }
 
@@ -879,10 +928,10 @@ class _IncomesScreenState extends State<IncomesScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// Actualiza el resumen del presupuesto para el período actual.
+  /// Actualiza el presupuesto del período actual utilizando
+  /// únicamente los ingresos fijos realmente recibidos.
   Future<void> _refreshBudget() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-
     final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
 
     final expenseProvider = Provider.of<ExpenseProvider>(
@@ -896,37 +945,36 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
     if (user == null) return;
 
-    // El presupuesto siempre corresponde al período actual.
-    // El filtro del historial es independiente.
+    // Obtiene el primer día del mes actual.
     final now = DateTime.now();
+    final periodStart = DateTime(now.year, now.month, 1);
+    final periodEnd = DateTime(now.year, now.month + 1, 1);
 
-    final currentPeriodStart = DateTime(now.year, now.month, 1);
+    // Consulta los ingresos fijos confirmados del mes.
+    final fixedIncome = await incomeProvider.getFixedIncomeTotalByPeriod(
+      user.idUsuario!,
+      periodStart.toIso8601String(),
+      periodEnd.toIso8601String(),
+    );
 
+    // Calcula el saldo acumulado de períodos anteriores.
     final initialBalance = await budgetProvider.calculateInitialBalance(
       idUsuario: user.idUsuario!,
-      currentPeriodStart: currentPeriodStart,
-      fixedIncome: user.ingresoFijoMensual,
+      currentPeriodStart: periodStart,
       registrationDate: DateTime.parse(user.fechaRegistro),
     );
 
     if (!mounted) return;
 
+    // Actualiza el presupuesto con los ingresos realmente recibidos.
     budgetProvider.updateBudget(
       initialBalance: initialBalance,
-      fixedIncome: user.ingresoFijoMensual,
+      fixedIncome: fixedIncome,
       additionalIncome: incomeProvider.currentMonthAdditionalIncome,
       totalExpenses: expenseProvider.totalExpenses,
       totalSavings: 0,
     );
   }
-
-  /// Repositorio encargado de consultar el histórico
-  /// del ingreso fijo mensual.
-  final FixedIncomeHistoryRepository _fixedIncomeHistoryRepository =
-      FixedIncomeHistoryRepository();
-
-  /// Ingreso fijo correspondiente al período seleccionado.
-  double? _selectedPeriodFixedIncome;
 
   /// Presupuesto calculado para el período histórico seleccionado.
   BudgetSummary? _selectedPeriodBudget;
@@ -934,33 +982,6 @@ class _IncomesScreenState extends State<IncomesScreen> {
   /// Saldo con el que terminó el período anterior
   /// al período actualmente seleccionado.
   PreviousPeriodBalance? _selectedPeriodPreviousBalance;
-
-  /// Obtiene el ingreso fijo correspondiente al período seleccionado.
-  Future<void> _loadFixedIncomeForSelectedPeriod() async {
-    final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
-
-    if (user == null) return;
-
-    final periodStart = DateTime(
-      _selectedPeriod.year,
-      _selectedPeriod.month,
-      1,
-    );
-
-    final history = await _fixedIncomeHistoryRepository.getByPeriod(
-      idUsuario: user.idUsuario!,
-      periodStart: periodStart,
-    );
-
-    if (!mounted) return;
-
-    setState(() {
-      // Utiliza el histórico cuando existe.
-      // Si no existe, todavía no se muestra un ingreso fijo
-      // para ese período.
-      _selectedPeriodFixedIncome = history?.monto;
-    });
-  }
 
   /// Calcula el presupuesto correspondiente al período seleccionado.
   ///
@@ -1035,8 +1056,12 @@ class _IncomesScreenState extends State<IncomesScreen> {
       totalExpenses += expense.monto;
     }
 
-    // Obtiene el ingreso fijo correspondiente al período.
-    final fixedIncome = _selectedPeriodFixedIncome ?? 0;
+    // Obtiene el total de ingresos fijos realmente recibidos.
+    final fixedIncome = await incomeProvider.getFixedIncomeTotalByPeriod(
+      user.idUsuario!,
+      periodStart.toIso8601String(),
+      periodEnd.toIso8601String(),
+    );
 
     final budget = await budgetProvider.calculateBudgetForPeriod(
       idUsuario: user.idUsuario!,
@@ -1073,7 +1098,6 @@ class _IncomesScreenState extends State<IncomesScreen> {
         1,
       ),
       registrationDate: DateTime.parse(user.fechaRegistro),
-      fixedIncome: user.ingresoFijoMensual,
     );
 
     if (!mounted) return;
@@ -1082,121 +1106,33 @@ class _IncomesScreenState extends State<IncomesScreen> {
       _selectedPeriodPreviousBalance = previousBalance;
     });
   }
-}
 
-class _FixedIncomeDialog extends StatefulWidget {
-  final String initialValue;
+  /// Abre la pantalla de administración de ingresos fijos.
+  Future<void> _openFixedIncome() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
-  const _FixedIncomeDialog({required this.initialValue});
+    final user = authProvider.currentUser;
 
-  @override
-  State<_FixedIncomeDialog> createState() => _FixedIncomeDialogState();
-}
+    if (user == null) return;
 
-class _FixedIncomeDialogState extends State<_FixedIncomeDialog> {
-  late final TextEditingController _controller;
-  String? _errorText;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(
-      text: _formatAmount(widget.initialValue),
+    final fixedIncomeProvider = Provider.of<FixedIncomeProvider>(
+      context,
+      listen: false,
     );
-  }
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+    // Actualiza la configuración antes de abrir la pantalla.
+    await fixedIncomeProvider.loadData(user.idUsuario!);
 
-  @override
-  Widget build(BuildContext context) {
-    final bool highContrast =
-        Theme.of(context).colorScheme.primary == const Color(0xFF003B8E);
+    if (!mounted) return;
 
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: highContrast
-            ? const BorderSide(color: Colors.black, width: 2)
-            : BorderSide.none,
-      ),
-      title: Text(
-        'Ingreso fijo mensual',
-        style: TextStyle(color: highContrast ? Colors.black : null),
-      ),
-      content: TextField(
-        controller: _controller,
-        style: TextStyle(color: highContrast ? Colors.black : null),
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        autofocus: true,
-        decoration: InputDecoration(
-          labelText: 'Monto',
-          prefixText: r'$',
-          errorText: _errorText,
-          filled: highContrast,
-          fillColor: Colors.white,
-          enabledBorder: highContrast
-              ? const OutlineInputBorder(
-                  borderSide: BorderSide(color: Colors.black, width: 1.5),
-                )
-              : null,
-          focusedBorder: highContrast
-              ? const OutlineInputBorder(
-                  borderSide: BorderSide(color: Color(0xFF003B8E), width: 2),
-                )
-              : null,
-          labelStyle: TextStyle(color: highContrast ? Colors.black : null),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
-        ),
-        ElevatedButton(
-          onPressed: _save,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: highContrast ? const Color(0xFF003B8E) : null,
-            foregroundColor: highContrast ? Colors.white : null,
-          ),
-          child: const Text('Guardar'),
-        ),
-      ],
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const FixedIncomeScreen()),
     );
-  }
 
-  void _save() {
-    /// Convierte el monto mostrado con separadores
-    /// de miles al valor numérico utilizado por la aplicación.
-    final texto = _controller.text
-        .trim()
-        .replaceAll('.', '')
-        .replaceAll(',', '.');
+    if (!mounted) return;
 
-    final value = double.tryParse(texto);
-
-    if (value == null || value < 0) {
-      setState(() {
-        _errorText = 'Ingrese un monto valido';
-      });
-      return;
-    }
-
-    Navigator.pop(context, value);
-  }
-
-  /// Formatea el monto para mostrarlo con separador de miles.
-  String _formatAmount(String value) {
-    final number = double.tryParse(value);
-
-    if (number == null) {
-      return value;
-    }
-
-    return NumberFormat('#,##0', 'es_CO').format(number);
+    // Actualiza la información al regresar.
+    await _loadIncomeData();
   }
 }

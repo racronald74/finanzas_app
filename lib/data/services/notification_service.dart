@@ -408,6 +408,27 @@ class NotificationService {
     return _notificationRepository.getUnreadNotifications(idUsuario);
   }
 
+  /// Obtiene las notificaciones de ingresos fijos pendientes de mostrar
+  /// dentro de la aplicación.
+  Future<List<NotificationModel>> listarNotificacionesPendientesEnApp(
+    int idUsuario,
+  ) async {
+    // Consulta el repositorio para recuperar los avisos pendientes.
+    return _notificationRepository.getPendingAppNotifications(idUsuario);
+  }
+
+  /// Marca una notificación como presentada dentro de la aplicación.
+  Future<int> marcarComoMostradaEnApp({
+    required int idNotificacion,
+    required int idUsuario,
+  }) async {
+    // Actualiza el estado de presentación en el repositorio.
+    return _notificationRepository.markAsShownInApp(
+      idNotificacion: idNotificacion,
+      idUsuario: idUsuario,
+    );
+  }
+
   /// Obtiene las notificaciones que ya fueron leídas.
   Future<List<NotificationModel>> listarNotificacionesLeidas(
     int idUsuario,
