@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/models/goal_model.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/goal_provider.dart';
 
 import '../../../shared/themes/app_colors.dart';
@@ -88,13 +88,13 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
   /// Construye la meta utilizando los datos ingresados
   /// en el formulario.
   GoalModel? _buildGoal() {
-    // Obtiene el usuario actualmente autenticado.
-    final authProvider = context.read<AuthProvider>();
-    final usuario = authProvider.currentUser;
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = context.read<LocalProfileProvider>();
+    final usuario = localProfileProvider.currentUser;
 
-    // No es posible crear una meta sin un usuario autenticado.
+    // Verifica que exista un perfil local con identificador.
     if (usuario == null || usuario.idUsuario == null) {
-      _showError('No se encontró el usuario autenticado.');
+      _showError('No se encontró el perfil local.');
       return null;
     }
 

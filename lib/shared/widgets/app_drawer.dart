@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'drawer_menu_item.dart';
-import '../../providers/auth_provider.dart';
-import '../../features/auth/screens/login_screen.dart';
+import '../../providers/local_profile_provider.dart';
 import '../../features/perfil/screens/profile_screen.dart';
 import '../../features/perfil/screens/about_screen.dart';
 import '../../features/perfil/screens/help_screen.dart';
@@ -21,9 +20,9 @@ class AppDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Obtiene el usuario autenticado.
-    final authProvider = context.watch<AuthProvider>();
-    final usuario = authProvider.currentUser;
+    // Obtiene el perfil local de FinanzasApp.
+    final localProfileProvider = context.watch<LocalProfileProvider>();
+    final usuario = localProfileProvider.currentUser;
 
     // Consulta la preferencia de alto contraste.
     final highContrast = usuario?.altoContraste ?? false;
@@ -146,12 +145,6 @@ class AppDrawer extends StatelessWidget {
                     },
                   ),
 
-                  // Separador entre las secciones.
-                  Divider(
-                    color: highContrast ? Colors.black : null,
-                    thickness: highContrast ? 1.5 : null,
-                  ),
-
                   // Sección de soporte.
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -188,37 +181,6 @@ class AppDrawer extends StatelessWidget {
                       Navigator.push(
                         context,
                         MaterialPageRoute(builder: (_) => const AboutScreen()),
-                      );
-                    },
-                  ),
-
-                  // Separador antes de cerrar sesión.
-                  Divider(
-                    color: highContrast ? Colors.black : null,
-                    thickness: highContrast ? 1.5 : null,
-                  ),
-
-                  DrawerMenuItem(
-                    icon: Icons.logout,
-                    title: 'Cerrar sesión',
-                    iconColor: Colors.red,
-
-                    onTap: () async {
-                      final authProvider = Provider.of<AuthProvider>(
-                        context,
-                        listen: false,
-                      );
-
-                      // Espera a que Firebase cierre la sesión.
-                      await authProvider.logout();
-
-                      // Navega al inicio de sesión y elimina las rutas anteriores.
-                      if (!context.mounted) return;
-
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(builder: (_) => const LoginScreen()),
-                        (route) => false,
                       );
                     },
                   ),

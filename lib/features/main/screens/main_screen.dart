@@ -11,7 +11,7 @@ import '../../debt/screens/debts_screen.dart';
 
 import 'package:provider/provider.dart';
 
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/expense_provider.dart';
 import '../../../providers/income_provider.dart';
 import '../../../providers/budget_provider.dart';
@@ -67,9 +67,13 @@ class _MainScreenState extends State<MainScreen> {
 
   /// Recarga los ingresos y actualiza el presupuesto después de restaurar un backup.
   Future<void> _refreshIncomes() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
-    final usuario = authProvider.currentUser;
+    final usuario = localProfileProvider.currentUser;
 
     // Verifica que exista un usuario autenticado.
     if (usuario == null) return;
@@ -81,9 +85,18 @@ class _MainScreenState extends State<MainScreen> {
     );
     final budgetProvider = Provider.of<BudgetProvider>(context, listen: false);
 
+    // Obtiene el proveedor de ingresos fijos.
+    final fixedIncomeProvider = Provider.of<FixedIncomeProvider>(
+      context,
+      listen: false,
+    );
+
     // Recarga los ingresos y sus datos asociados.
     await incomeProvider.loadIncomes(usuario.idUsuario!);
     await incomeProvider.loadIncomeData(usuario.idUsuario!);
+
+    // Recarga la configuración y las recepciones de ingresos fijos.
+    await fixedIncomeProvider.loadData(usuario.idUsuario!);
 
     // Recarga los gastos registrados.
     await expenseProvider.loadExpenses(usuario.idUsuario!);
@@ -126,9 +139,13 @@ class _MainScreenState extends State<MainScreen> {
 
   /// Actualiza el resumen del presupuesto para el período actual.
   Future<void> _refreshExpenses() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
-    final usuario = authProvider.currentUser;
+    final usuario = localProfileProvider.currentUser;
 
     if (usuario == null) return;
 
@@ -178,10 +195,13 @@ class _MainScreenState extends State<MainScreen> {
 
   /// Actualiza la información financiera del Dashboard.
   Future<void> _refreshDashboard() async {
-    // Obtiene el usuario autenticado.
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
-    final usuario = authProvider.currentUser;
+    final usuario = localProfileProvider.currentUser;
 
     // No continúa si no existe una sesión activa.
     if (usuario == null) return;
@@ -540,10 +560,13 @@ class _MainScreenState extends State<MainScreen> {
   /// Comprueba si existen nuevas notificaciones de ingresos fijos
   /// y presenta un diálogo por cada una que aún no se haya mostrado.
   Future<void> _checkFixedIncomeNotifications() async {
-    // Obtiene el usuario autenticado.
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    /// Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
-    final usuario = authProvider.currentUser;
+    final usuario = localProfileProvider.currentUser;
 
     if (usuario == null) return;
 

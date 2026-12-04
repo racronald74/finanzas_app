@@ -3,7 +3,8 @@ import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 
 import '../../../data/models/notification_model.dart';
-import '../../../providers/auth_provider.dart';
+// Provider encargado de administrar el perfil local.
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/notification_provider.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../shared/widgets/app_header.dart';
@@ -37,7 +38,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     // Carga las notificaciones existentes del usuario.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final idUsuario = context.read<AuthProvider>().currentUser?.idUsuario;
+      final idUsuario = context
+          .read<LocalProfileProvider>()
+          .currentUser
+          ?.idUsuario;
 
       if (idUsuario != null) {
         context.read<NotificationProvider>().loadNotifications(idUsuario);
@@ -49,7 +53,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     // Escucha los cambios de la preferencia de alto contraste.
     final highContrast =
-        context.watch<AuthProvider>().currentUser?.altoContraste ?? false;
+        context.watch<LocalProfileProvider>().currentUser?.altoContraste ??
+        false;
 
     return DefaultTabController(
       length: 3,
@@ -519,7 +524,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<bool> _confirmDelete() async {
     // Consulta la preferencia para adaptar el cuadro de confirmación.
     final highContrast =
-        context.read<AuthProvider>().currentUser?.altoContraste ?? false;
+        context.read<LocalProfileProvider>().currentUser?.altoContraste ??
+        false;
 
     return await showDialog<bool>(
           context: context,
@@ -561,7 +567,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<bool> _confirmDeleteAll() async {
     // Consulta la preferencia para adaptar el cuadro de confirmación.
     final highContrast =
-        context.read<AuthProvider>().currentUser?.altoContraste ?? false;
+        context.read<LocalProfileProvider>().currentUser?.altoContraste ??
+        false;
 
     return await showDialog<bool>(
           context: context,
@@ -621,7 +628,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _markAsRead(NotificationModel notification) async {
     if (notification.leida) return;
 
-    final idUsuario = context.read<AuthProvider>().currentUser?.idUsuario;
+    final idUsuario = context
+        .read<LocalProfileProvider>()
+        .currentUser
+        ?.idUsuario;
 
     if (idUsuario == null) return;
 
@@ -633,7 +643,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   /// Marca todas las notificaciones como leídas.
   Future<void> _markAllAsRead() async {
-    final idUsuario = context.read<AuthProvider>().currentUser?.idUsuario;
+    final idUsuario = context
+        .read<LocalProfileProvider>()
+        .currentUser
+        ?.idUsuario;
 
     if (idUsuario == null) return;
 
@@ -642,7 +655,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   /// Elimina una notificación.
   Future<void> _deleteNotification(NotificationModel notification) async {
-    final idUsuario = context.read<AuthProvider>().currentUser?.idUsuario;
+    final idUsuario = context
+        .read<LocalProfileProvider>()
+        .currentUser
+        ?.idUsuario;
 
     if (idUsuario == null) return;
 
@@ -659,8 +675,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     if (!confirmar || !mounted) return;
 
-    // Obtiene el identificador del usuario autenticado.
-    final idUsuario = context.read<AuthProvider>().currentUser?.idUsuario;
+    // Obtiene el identificador del perfil local.
+    final idUsuario = context
+        .read<LocalProfileProvider>()
+        .currentUser
+        ?.idUsuario;
 
     if (idUsuario == null) return;
 

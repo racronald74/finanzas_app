@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../providers/auth_provider.dart';
+// Provider encargado de administrar el perfil local.
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/expense_provider.dart';
 import '../../../data/models/expense_model.dart';
 import 'package:intl/intl.dart';
@@ -112,16 +113,19 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       return;
     }
 
-    // Obtiene el usuario autenticado.
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
-    final usuario = authProvider.currentUser;
+    final usuario = localProfileProvider.currentUser;
 
-    // Verifica que exista un usuario autenticado.
+    // Verifica que exista el perfil local.
     if (usuario == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Usuario no autenticado')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo identificar el perfil local')),
+      );
       return;
     }
 

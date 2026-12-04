@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/report_provider.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../widgets/report_summary_card.dart';
@@ -114,11 +114,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   /// Solicita al provider la generación del reporte.
   Future<void> _generateReport() async {
-    final authProvider = context.read<AuthProvider>();
-    final usuario = authProvider.currentUser;
+    // Obtiene el perfil local del usuario.
+    final localProfileProvider = context.read<LocalProfileProvider>();
+    final usuario = localProfileProvider.currentUser;
 
-    if (usuario == null || usuario.idUsuario == null) return;
+    // Verifica que exista un perfil local válido.
+    if (usuario == null || usuario.idUsuario == null) {
+      return;
+    }
 
+    // Genera el reporte conservando los parámetros actuales.
     await context.read<ReportProvider>().generateReport(
       idUsuario: usuario.idUsuario!,
       fechaInicio: _startDate,

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/goal_provider.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../widgets/goal_overview_card.dart';
@@ -42,18 +42,20 @@ class _GoalsScreenState extends State<GoalsScreen> {
     });
   }
 
-  /// Carga las metas correspondientes al usuario autenticado.
+  /// Carga las metas correspondientes al perfil local.
   Future<void> _loadGoals() async {
-    final authProvider = context.read<AuthProvider>();
+    // Obtiene el proveedor del perfil local.
+    final localProfileProvider = context.read<LocalProfileProvider>();
     final goalProvider = context.read<GoalProvider>();
 
-    final usuario = authProvider.currentUser;
+    final usuario = localProfileProvider.currentUser;
 
-    // No se pueden cargar metas si no existe un usuario autenticado.
+    // Verifica que exista un perfil local con identificador.
     if (usuario == null || usuario.idUsuario == null) {
       return;
     }
 
+    // Carga las metas asociadas al usuario en SQLite.
     await goalProvider.loadGoals(usuario.idUsuario!);
   }
 

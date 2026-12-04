@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../shared/widgets/app_background.dart';
 import '../../../data/models/income_model.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/income_provider.dart';
 import 'add_income_screen.dart';
 import 'package:intl/intl.dart';
@@ -32,6 +32,9 @@ class IncomesScreen extends StatefulWidget {
 }
 
 class _IncomesScreenState extends State<IncomesScreen> {
+  // Referencia al proveedor de ingresos para escuchar sus actualizaciones.
+  late IncomeProvider _incomeProvider;
+
   /// Detecta si está activo el tema de alto contraste.
   bool _isHighContrast(BuildContext context) {
     return Theme.of(context).colorScheme.primary == const Color(0xFF003B8E);
@@ -55,13 +58,19 @@ class _IncomesScreenState extends State<IncomesScreen> {
   void initState() {
     super.initState();
 
+    // Obtiene el proveedor de ingresos sin establecer una dependencia de interfaz.
+    _incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
+
+    // Registra el listener para detectar actualizaciones de ingresos.
+    _incomeProvider.addListener(_onIncomeProviderChanged);
+
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _loadIncomeData();
 
       // Carga el presupuesto correspondiente al período seleccionado.
       await _loadBudgetForSelectedPeriod();
 
-      // Carga el saldo con el que terminó el período anterior
+      // Carga el saldo con el que terminó el período anterior.
       await _loadPreviousPeriodBalance();
     });
   }
@@ -150,11 +159,28 @@ class _IncomesScreenState extends State<IncomesScreen> {
     }).toList();
   }
 
+  /// Detecta cuándo termina la actualización de los ingresos.
+  void _onIncomeProviderChanged() {
+    // Evita actualizar mientras se están cargando los datos.
+    if (!mounted || _incomeProvider.isLoading) return;
+
+    // Consulta nuevamente los ingresos del período seleccionado.
+    _loadIncomesForSelectedPeriod();
+  }
+
   /// Carga la información de ingresos, gastos y actualiza
   /// el presupuesto del usuario autenticado.
   Future<void> _loadIncomeData() async {
     // Obtiene el usuario autenticado.
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
+
+    final user = localProfileProvider.currentUser;
+
+    if (user == null || user.idUsuario == null) return;
     // Obtiene los providers antes de cualquier operación asíncrona.
     final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
     final expenseProvider = Provider.of<ExpenseProvider>(
@@ -167,10 +193,6 @@ class _IncomesScreenState extends State<IncomesScreen> {
       context,
       listen: false,
     );
-
-    final user = authProvider.currentUser;
-
-    if (user == null) return;
 
     // Carga los ingresos.
     await incomeProvider.loadIncomeData(user.idUsuario!);
@@ -191,12 +213,16 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
   /// Carga los ingresos fijos y adicionales del período seleccionado.
   Future<void> _loadIncomesForSelectedPeriod() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
+
+    final user = localProfileProvider.currentUser;
+
+    if (user == null || user.idUsuario == null) return;
     final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
-
-    final user = authProvider.currentUser;
-
-    if (user == null) return;
 
     // Define el rango de fechas del período seleccionado.
     final periodStart = DateTime(
@@ -931,7 +957,15 @@ class _IncomesScreenState extends State<IncomesScreen> {
   /// Actualiza el presupuesto del período actual utilizando
   /// únicamente los ingresos fijos realmente recibidos.
   Future<void> _refreshBudget() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
+
+    final user = localProfileProvider.currentUser;
+
+    if (user == null || user.idUsuario == null) return;
     final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
 
     final expenseProvider = Provider.of<ExpenseProvider>(
@@ -940,10 +974,6 @@ class _IncomesScreenState extends State<IncomesScreen> {
     );
 
     final budgetProvider = Provider.of<BudgetProvider>(context, listen: false);
-
-    final user = authProvider.currentUser;
-
-    if (user == null) return;
 
     // Obtiene el primer día del mes actual.
     final now = DateTime.now();
@@ -988,17 +1018,21 @@ class _IncomesScreenState extends State<IncomesScreen> {
   /// Para el período actual se utiliza el resumen normal del provider.
   /// Para períodos anteriores se calcula el resumen específico del mes.
   Future<void> _loadBudgetForSelectedPeriod() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
+
+    final user = localProfileProvider.currentUser;
+
+    if (user == null || user.idUsuario == null) return;
     final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
     final expenseProvider = Provider.of<ExpenseProvider>(
       context,
       listen: false,
     );
     final budgetProvider = Provider.of<BudgetProvider>(context, listen: false);
-
-    final user = authProvider.currentUser;
-
-    if (user == null) return;
 
     final now = DateTime.now();
 
@@ -1082,11 +1116,15 @@ class _IncomesScreenState extends State<IncomesScreen> {
   /// Carga el saldo con el que terminó el período anterior
   /// al período actualmente seleccionado.
   Future<void> _loadPreviousPeriodBalance() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
     final budgetProvider = Provider.of<BudgetProvider>(context, listen: false);
 
-    final user = authProvider.currentUser;
+    final user = localProfileProvider.currentUser;
 
     if (user == null) return;
 
@@ -1109,11 +1147,15 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
   /// Abre la pantalla de administración de ingresos fijos.
   Future<void> _openFixedIncome() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
-    final user = authProvider.currentUser;
+    final user = localProfileProvider.currentUser;
 
-    if (user == null) return;
+    if (user == null || user.idUsuario == null) return;
 
     final fixedIncomeProvider = Provider.of<FixedIncomeProvider>(
       context,
@@ -1134,5 +1176,13 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
     // Actualiza la información al regresar.
     await _loadIncomeData();
+  }
+
+  @override
+  void dispose() {
+    // Elimina el listener para evitar notificaciones después de cerrar la pantalla.
+    _incomeProvider.removeListener(_onIncomeProviderChanged);
+
+    super.dispose();
   }
 }

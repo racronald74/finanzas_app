@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../providers/auth_provider.dart';
+import '../../providers/local_profile_provider.dart';
 
 /// Fondo reutilizable para las pantallas principales de la aplicación.
 class AppBackground extends StatelessWidget {
@@ -14,7 +14,8 @@ class AppBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     // Consulta la preferencia de alto contraste del usuario.
     final altoContraste =
-        context.watch<AuthProvider>().currentUser?.altoContraste ?? false;
+        context.watch<LocalProfileProvider>().currentUser?.altoContraste ??
+        false;
 
     return Container(
       width: double.infinity,

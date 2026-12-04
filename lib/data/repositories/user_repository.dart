@@ -13,6 +13,44 @@ class UserRepository {
     return db.insert('usuario', user.toMap());
   }
 
+  /// Recupera el perfil local existente o crea uno si es la primera ejecución.
+  Future<UserModel> getOrCreateLocalUser() async {
+    final Database db = await _databaseHelper.database;
+
+    // Busca el primer perfil registrado en la base de datos.
+    final users = await db.query(
+      'usuario',
+      orderBy: 'id_usuario ASC',
+      limit: 1,
+    );
+
+    // Si existe un perfil, lo devuelve sin modificarlo.
+    if (users.isNotEmpty) {
+      return UserModel.fromMap(users.first);
+    }
+
+    // Construye el perfil inicial para el funcionamiento local.
+    final localUser = UserModel(
+      nombre: 'Usuario',
+      correo: 'usuario_local@finanzasapp.local',
+      contrasena: '',
+      ingresoFijoMensual: 0,
+      fechaRegistro: DateTime.now().toIso8601String(),
+    );
+
+    // Guarda el perfil y obtiene su identificador en SQLite.
+    final idUsuario = await db.insert('usuario', localUser.toMap());
+
+    // Recupera y devuelve el perfil recién creado.
+    final createdUser = await getUserById(idUsuario);
+
+    if (createdUser == null) {
+      throw Exception('No fue posible crear el perfil local.');
+    }
+
+    return createdUser;
+  }
+
   Future<UserModel?> getUserByEmail(String email) async {
     final Database db = await _databaseHelper.database;
 

@@ -1,21 +1,35 @@
-import 'package:finanzas_app/data/services/password_hasher.dart';
-import 'package:finanzas_app/data/models/income_model.dart';
-import 'package:finanzas_app/main.dart';
-import 'package:finanzas_app/providers/auth_provider.dart';
-import 'package:finanzas_app/providers/income_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
-import 'package:finanzas_app/data/models/user_model.dart';
-import 'package:finanzas_app/data/services/auth_service.dart';
+import 'package:finanzas_app/main.dart';
+import 'package:finanzas_app/features/main/screens/main_screen.dart';
 
-// Servicio simulado para ejecutar las pruebas sin inicializar Firebase.
-class FakeAuthService extends AuthService {
+import 'package:finanzas_app/data/services/password_hasher.dart';
+import 'package:finanzas_app/data/models/income_model.dart';
+
+import 'package:finanzas_app/providers/local_profile_provider.dart';
+import 'package:finanzas_app/providers/income_provider.dart';
+import 'package:finanzas_app/providers/fixed_income_provider.dart';
+import 'package:finanzas_app/providers/expense_provider.dart';
+import 'package:finanzas_app/providers/budget_provider.dart';
+// Provider encargado de administrar los datos del Dashboard.
+import 'package:finanzas_app/features/dashboard/providers/dashboard_provider.dart';
+import 'package:finanzas_app/providers/goal_provider.dart';
+import 'package:finanzas_app/providers/contribution_provider.dart';
+import 'package:finanzas_app/providers/obligation_provider.dart';
+import 'package:finanzas_app/providers/debt_provider.dart';
+import 'package:finanzas_app/providers/report_provider.dart';
+import 'package:finanzas_app/providers/notification_provider.dart';
+
+// Simula el perfil local sin acceder a SQLite ni a servicios nativos.
+class FakeLocalProfileProvider extends LocalProfileProvider {
   @override
-  Future<UserModel?> restoreSession() async {
-    // Simula que no existe una sesión activa.
-    return null;
+  Future<void> initialize() async {
+    // La inicialización termina inmediatamente durante la prueba.
   }
+
+  @override
+  get currentUser => null;
 }
 
 void main() {
@@ -49,30 +63,36 @@ void main() {
     expect(map['monto'], 500000);
   });
 
-  testWidgets('App starts on the login screen', (WidgetTester tester) async {
+  testWidgets('La aplicación inicia en la pantalla principal', (
+    WidgetTester tester,
+  ) async {
+    // Registra los proveedores necesarios para construir MainScreen.
     await tester.pumpWidget(
       MultiProvider(
         providers: [
-          ChangeNotifierProvider(
-            // Utiliza un servicio simulado para no depender de Firebase.
-            create: (_) => AuthProvider(authService: FakeAuthService()),
+          ChangeNotifierProvider<LocalProfileProvider>(
+            create: (_) => FakeLocalProfileProvider(),
           ),
           ChangeNotifierProvider(create: (_) => IncomeProvider()),
+          ChangeNotifierProvider(create: (_) => FixedIncomeProvider()),
+          ChangeNotifierProvider(create: (_) => ExpenseProvider()),
+          ChangeNotifierProvider(create: (_) => BudgetProvider()),
+          ChangeNotifierProvider(create: (_) => DashboardProvider()),
+          ChangeNotifierProvider(create: (_) => GoalProvider()),
+          ChangeNotifierProvider(create: (_) => ContributionProvider()),
+          ChangeNotifierProvider(create: (_) => ObligationProvider()),
+          ChangeNotifierProvider(create: (_) => DebtProvider()),
+          ChangeNotifierProvider(create: (_) => ReportProvider()),
+          ChangeNotifierProvider(create: (_) => NotificationProvider()),
         ],
         child: const MyApp(),
       ),
     );
 
-    // Permite ejecutar la restauración de sesión programada al iniciar MyApp.
+    // Procesa la inicialización simulada del perfil local.
     await tester.pump();
 
-    // Procesa la actualización que muestra la pantalla de inicio de sesión.
-    await tester.pump();
-
-    // Comprueba que se muestra la pantalla de inicio de sesión.
-    expect(find.text('Iniciar sesión'), findsWidgets);
-    expect(find.text('Correo'), findsOneWidget);
-    expect(find.text('Contraseña'), findsOneWidget);
-    expect(find.text('No tienes cuenta? Regístrate'), findsOneWidget);
+    // Comprueba que se muestra la pantalla principal.
+    expect(find.byType(MainScreen), findsOneWidget);
   });
 }

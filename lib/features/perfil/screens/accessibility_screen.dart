@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 
 /// Pantalla para configurar las preferencias de accesibilidad.
 class AccessibilityScreen extends StatefulWidget {
@@ -23,9 +23,9 @@ class _AccessibilityScreenState extends State<AccessibilityScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
 
-    // Recupera las preferencias del usuario autenticado.
+    // Recupera las preferencias del perfil local.
     if (!_inicializado) {
-      final usuario = context.read<AuthProvider>().currentUser;
+      final usuario = context.read<LocalProfileProvider>().currentUser;
 
       _tamanoTexto = usuario?.tamanoTexto ?? 'normal';
       _altoContraste = usuario?.altoContraste ?? false;
@@ -34,11 +34,11 @@ class _AccessibilityScreenState extends State<AccessibilityScreen> {
     }
   }
 
-  /// Guarda las preferencias mediante AuthProvider.
+  /// Guarda las preferencias mediante LocalProfileProvider.
   Future<void> _guardarPreferencias() async {
-    final authProvider = context.read<AuthProvider>();
+    final localProfileProvider = context.read<LocalProfileProvider>();
 
-    final resultado = await authProvider.updateAccessibilityPreferences(
+    final resultado = await localProfileProvider.updateAccessibilityPreferences(
       tamanoTexto: _tamanoTexto,
       altoContraste: _altoContraste,
     );

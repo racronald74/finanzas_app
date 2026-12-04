@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../providers/auth_provider.dart';
+// Permite consultar el perfil local de la aplicación.
+import '../../providers/local_profile_provider.dart';
 import '../../providers/notification_provider.dart';
 
 /// Encabezado utilizado por las pantallas de la aplicación
@@ -68,10 +69,15 @@ class _PageHeaderState extends State<PageHeader> {
     });
   }
 
-  /// Obtiene las notificaciones del usuario autenticado.
+  /// Obtiene las notificaciones del perfil local.
   Future<void> _loadNotifications() async {
-    final idUsuario = context.read<AuthProvider>().currentUser?.idUsuario;
+    // Recupera el identificador del perfil local.
+    final idUsuario = context
+        .read<LocalProfileProvider>()
+        .currentUser
+        ?.idUsuario;
 
+    // Carga las notificaciones cuando existe un perfil disponible.
     if (idUsuario != null && mounted) {
       await context.read<NotificationProvider>().loadNotifications(idUsuario);
     }

@@ -5,7 +5,7 @@ import '../../../data/repositories/category_repository.dart';
 import '../../../data/models/category_model.dart';
 import '../../../data/models/obligation_model.dart';
 import '../../../data/services/obligation_service.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/obligation_provider.dart';
 
 /// Pantalla para registrar o editar una obligación.
@@ -680,13 +680,17 @@ class _AddObligationScreenState extends State<AddObligationScreen> {
       return;
     }
 
-    // Obtiene el usuario autenticado.
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local del usuario.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
-    final usuario = authProvider.currentUser;
+    final usuario = localProfileProvider.currentUser;
 
+    // Verifica que exista un perfil local válido.
     if (usuario == null || usuario.idUsuario == null) {
-      _showMessage('Usuario no autenticado');
+      _showMessage('No se encontró el perfil local del usuario');
       return;
     }
 

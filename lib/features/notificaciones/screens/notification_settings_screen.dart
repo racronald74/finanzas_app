@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../providers/auth_provider.dart';
+// Permite consultar el perfil local de la aplicación.
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/notification_provider.dart';
 
 /// Pantalla para configurar las preferencias de notificaciones.
@@ -35,7 +36,7 @@ class _NotificationSettingsScreenState
 
   // Detecta si está activo el modo de alto contraste.
   bool get _highContrast =>
-      context.read<AuthProvider>().currentUser?.altoContraste ?? false;
+      context.read<LocalProfileProvider>().currentUser?.altoContraste ?? false;
 
   @override
   void initState() {
@@ -49,10 +50,12 @@ class _NotificationSettingsScreenState
 
   /// Consulta las preferencias almacenadas para el usuario autenticado.
   Future<void> _loadSettings() async {
-    final authProvider = context.read<AuthProvider>();
+    // Obtiene el perfil local y el provider de notificaciones.
+    final localProfileProvider = context.read<LocalProfileProvider>();
     final notificationProvider = context.read<NotificationProvider>();
 
-    final int? idUsuario = authProvider.currentUser?.idUsuario;
+    // Recupera el identificador del perfil local.
+    final int? idUsuario = localProfileProvider.currentUser?.idUsuario;
 
     if (idUsuario == null) {
       setState(() {
@@ -90,7 +93,11 @@ class _NotificationSettingsScreenState
 
   /// Guarda automáticamente las preferencias modificadas.
   Future<void> _saveSettings() async {
-    final int? idUsuario = context.read<AuthProvider>().currentUser?.idUsuario;
+    // Recupera el identificador del perfil local.
+    final int? idUsuario = context
+        .read<LocalProfileProvider>()
+        .currentUser
+        ?.idUsuario;
 
     if (idUsuario == null) {
       _showMessage('No se pudo identificar al usuario.');

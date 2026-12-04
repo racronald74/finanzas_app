@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/models/debt_model.dart';
-import '../../../providers/auth_provider.dart';
+// Provider encargado de administrar el perfil local.
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/debt_provider.dart';
 
 /// Pantalla para crear o editar una deuda.
@@ -104,10 +105,13 @@ class _CreateDebtScreenState extends State<CreateDebtScreen> {
       return;
     }
 
-    final AuthProvider authProvider = context.read<AuthProvider>();
+    // Obtiene el perfil local y su identificador.
+    final LocalProfileProvider localProfileProvider = context
+        .read<LocalProfileProvider>();
+
     final DebtProvider debtProvider = context.read<DebtProvider>();
 
-    final int? idUsuario = authProvider.currentUser?.idUsuario;
+    final int? idUsuario = localProfileProvider.currentUser?.idUsuario;
 
     if (idUsuario == null) {
       ScaffoldMessenger.of(context).showSnackBar(

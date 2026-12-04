@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../providers/auth_provider.dart';
+// Provider encargado de administrar el perfil local.
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/debt_provider.dart';
 import '../../../data/models/debt_model.dart';
 import '../../../shared/widgets/app_background.dart';
@@ -55,16 +56,22 @@ class _DebtsScreenState extends State<DebtsScreen> {
     });
   }
 
-  /// Carga las deudas del usuario autenticado.
+  /// Carga las deudas asociadas al perfil local.
   Future<void> _loadDebts() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local y el Provider de deudas.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
     final debtProvider = Provider.of<DebtProvider>(context, listen: false);
 
-    final user = authProvider.currentUser;
+    // Recupera el identificador del perfil local.
+    final user = localProfileProvider.currentUser;
 
     if (user == null) return;
 
+    // Carga únicamente las deudas del perfil actual.
     await debtProvider.loadDebts(user.idUsuario!);
   }
 

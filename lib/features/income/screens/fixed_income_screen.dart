@@ -4,7 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../../shared/themes/app_colors.dart';
 import '../../../shared/widgets/app_background.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/fixed_income_provider.dart';
 import '../../../data/models/fixed_income_receipt_model.dart';
 import 'fixed_income_config_screen.dart';
@@ -48,11 +48,15 @@ class _FixedIncomeScreenState extends State<FixedIncomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
 
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      // Obtiene el perfil local de la aplicación.
+      final localProfileProvider = Provider.of<LocalProfileProvider>(
+        context,
+        listen: false,
+      );
+      final user = localProfileProvider.currentUser;
 
-      final user = authProvider.currentUser;
-
-      if (user == null) return;
+      // Verifica que el perfil local esté disponible.
+      if (user == null || user.idUsuario == null) return;
 
       final provider = Provider.of<FixedIncomeProvider>(context, listen: false);
 
@@ -62,9 +66,14 @@ class _FixedIncomeScreenState extends State<FixedIncomeScreen> {
 
   /// Actualiza la información de la pantalla.
   Future<void> _refreshData() async {
-    final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
+    // Obtiene el perfil local de la aplicación.
+    final user = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    ).currentUser;
 
-    if (user == null) return;
+    // Verifica que el perfil local esté disponible.
+    if (user == null || user.idUsuario == null) return;
 
     await Provider.of<FixedIncomeProvider>(
       context,
@@ -678,10 +687,14 @@ class _FixedIncomeScreenState extends State<FixedIncomeScreen> {
 
     if (!mounted || result != true) return;
 
-    // Actualiza las recepciones después de guardar los cambios.
-    final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
+    // Obtiene el perfil local de la aplicación.
+    final user = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    ).currentUser;
 
-    if (user == null) return;
+    // Verifica que el perfil local esté disponible.
+    if (user == null || user.idUsuario == null) return;
 
     await provider.generateDueReceipts(user.idUsuario!);
   }
@@ -712,10 +725,18 @@ class _FixedIncomeScreenState extends State<FixedIncomeScreen> {
 
     if (confirmed != true || !mounted) return;
 
-    final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
+    // Obtiene el perfil local de la aplicación.
+    final user = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    ).currentUser;
 
-    if (user == null || config.idConfiguracion == null) return;
-
+    // Verifica el perfil y la configuración que se va a desactivar.
+    if (user == null ||
+        user.idUsuario == null ||
+        config.idConfiguracion == null) {
+      return;
+    }
     final provider = Provider.of<FixedIncomeProvider>(context, listen: false);
 
     // Ejecuta la desactivación de la configuración.
@@ -769,9 +790,14 @@ class _FixedIncomeScreenState extends State<FixedIncomeScreen> {
 
     if (confirmed != true || !mounted) return;
 
-    final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
+    // Obtiene el perfil local de la aplicación.
+    final user = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    ).currentUser;
 
-    if (user == null) return;
+    // Verifica que el perfil local esté disponible.
+    if (user == null || user.idUsuario == null) return;
 
     final provider = Provider.of<FixedIncomeProvider>(context, listen: false);
 
@@ -864,9 +890,14 @@ class _FixedIncomeScreenState extends State<FixedIncomeScreen> {
 
     if (montoRecibido == null || !mounted) return;
 
-    final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
+    // Obtiene el perfil local de la aplicación.
+    final user = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    ).currentUser;
 
-    if (user == null) return;
+    // Verifica que el perfil local esté disponible.
+    if (user == null || user.idUsuario == null) return;
 
     final now = DateTime.now();
     final fechaActual = now.toIso8601String();

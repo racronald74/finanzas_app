@@ -4,7 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../../shared/themes/app_colors.dart';
 import '../../../shared/widgets/app_background.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/fixed_income_provider.dart';
 import '../../../data/models/fixed_income_config_model.dart';
 
@@ -129,12 +129,17 @@ class _FixedIncomeConfigScreenState extends State<FixedIncomeConfigScreen> {
     // Valida el formulario antes de continuar.
     if (!_formKey.currentState!.validate()) return;
 
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final user = authProvider.currentUser;
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
-    // Verifica que exista un usuario autenticado.
+    final user = localProfileProvider.currentUser;
+
+    // Verifica que el perfil local esté disponible.
     if (user == null || user.idUsuario == null) {
-      _showMessage('No se pudo identificar al usuario.');
+      _showMessage('No se pudo identificar el perfil local.');
       return;
     }
 

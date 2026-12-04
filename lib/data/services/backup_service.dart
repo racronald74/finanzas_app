@@ -118,6 +118,39 @@ class BackupService {
       whereArgs: [idUsuario],
     );
 
+    // Consulta las configuraciones de ingresos fijos del usuario.
+    final fixedIncomeConfigurations = await db.query(
+      'ingreso_fijo_configuracion',
+      where: 'id_usuario = ?',
+      whereArgs: [idUsuario],
+    );
+
+    // Consulta las recepciones asociadas a las configuraciones del usuario.
+    final fixedIncomeReceipts = await db.rawQuery(
+      '''
+      SELECT r.*
+      FROM ingreso_fijo_recepcion r
+      INNER JOIN ingreso_fijo_configuracion c
+        ON r.id_configuracion = c.id_configuracion
+      WHERE c.id_usuario = ?
+      ''',
+      [idUsuario],
+    );
+
+    // Consulta los abonos asociados a las recepciones del usuario.
+    final fixedIncomePayments = await db.rawQuery(
+      '''
+      SELECT a.*
+      FROM ingreso_fijo_abono a
+      INNER JOIN ingreso_fijo_recepcion r
+        ON a.id_recepcion = r.id_recepcion
+      INNER JOIN ingreso_fijo_configuracion c
+        ON r.id_configuracion = c.id_configuracion
+      WHERE c.id_usuario = ?
+      ''',
+      [idUsuario],
+    );
+
     // Consulta las metas del usuario.
     final goals = await db.query(
       'meta',
@@ -191,6 +224,9 @@ class BackupService {
       'incomes': incomes,
       'expenses': expenses,
       'fixed_income_history': fixedIncomeHistory,
+      'fixed_income_configurations': fixedIncomeConfigurations,
+      'fixed_income_receipts': fixedIncomeReceipts,
+      'fixed_income_payments': fixedIncomePayments,
       'goals': goals,
       'contributions': contributions,
       'debts': debts,
@@ -385,7 +421,7 @@ class BackupService {
       );
     }
 
-    // Comprueba que todas las secciones financieras sean listas.
+    // Secciones que deben existir en todos los respaldos.
     const requiredLists = [
       'categories',
       'category_references',
@@ -401,6 +437,15 @@ class BackupService {
       'notifications',
     ];
 
+    // Secciones incorporadas para los ingresos fijos.
+    // Son opcionales para permitir restaurar respaldos antiguos.
+    const optionalLists = [
+      'fixed_income_configurations',
+      'fixed_income_receipts',
+      'fixed_income_payments',
+    ];
+
+    // Comprueba que las secciones requeridas existan y sean listas.
     for (final section in requiredLists) {
       if (data[section] is! List) {
         throw FormatException(
@@ -409,8 +454,23 @@ class BackupService {
       }
     }
 
+    // Comprueba las secciones opcionales cuando están presentes.
+    for (final section in optionalLists) {
+      if (data.containsKey(section) && data[section] is! List) {
+        throw FormatException(
+          'La sección "$section" tiene un formato incorrecto.',
+        );
+      }
+    }
+
+    // Combina las secciones obligatorias y las opcionales presentes.
+    final allLists = [
+      ...requiredLists,
+      ...optionalLists.where((section) => data.containsKey(section)),
+    ];
+
     // Comprueba que los registros de cada sección sean mapas.
-    for (final section in requiredLists) {
+    for (final section in allLists) {
       final records = data[section] as List;
 
       for (final record in records) {
@@ -506,6 +566,41 @@ class BackupService {
 
       // Elimina primero los registros dependientes para respetar
       // las restricciones de claves foráneas.
+      // Elimina primero los abonos de ingresos fijos.
+      // Estos registros tienen referencias restrictivas a los ingresos.
+      await txn.delete(
+        'ingreso_fijo_abono',
+        where: '''
+          id_recepcion IN (
+            SELECT r.id_recepcion
+            FROM ingreso_fijo_recepcion r
+            INNER JOIN ingreso_fijo_configuracion c
+              ON r.id_configuracion = c.id_configuracion
+            WHERE c.id_usuario = ?
+          )
+        ''',
+        whereArgs: [idUsuario],
+      );
+
+      // Elimina las recepciones de ingresos fijos del usuario.
+      await txn.delete(
+        'ingreso_fijo_recepcion',
+        where: '''
+          id_configuracion IN (
+            SELECT id_configuracion
+            FROM ingreso_fijo_configuracion
+            WHERE id_usuario = ?
+          )
+        ''',
+        whereArgs: [idUsuario],
+      );
+
+      // Elimina las configuraciones de ingresos fijos del usuario.
+      await txn.delete(
+        'ingreso_fijo_configuracion',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
       await txn.delete(
         'notificacion',
         where: 'id_usuario = ?',
@@ -567,6 +662,17 @@ class BackupService {
       // Crea mapas para relacionar los identificadores originales
       // del respaldo con los nuevos identificadores de SQLite.
       final categoryIds = <int, int>{};
+      // Relaciona los IDs originales de las configuraciones
+      // de ingresos fijos con los nuevos IDs de SQLite.
+      final fixedIncomeConfigurationIds = <int, int>{};
+
+      // Relaciona los IDs originales de las recepciones
+      // con los nuevos identificadores generados.
+      final fixedIncomeReceiptIds = <int, int>{};
+
+      // Relaciona los IDs originales de los ingresos
+      // con los nuevos identificadores generados.
+      final incomeIds = <int, int>{};
       final expenseIds = <int, int>{};
       final goalIds = <int, int>{};
       final debtIds = <int, int>{};
@@ -639,12 +745,60 @@ class BackupService {
         }
       }
 
-      // Restaura los ingresos con sus nuevas referencias de categoría.
+      // Obtiene las configuraciones de ingresos fijos del respaldo.
+      // Si el respaldo es antiguo, utiliza una lista vacía.
+      final fixedIncomeConfigurations =
+          (backupData['fixed_income_configurations'] as List? ?? []);
+
+      // Restaura las configuraciones y registra sus nuevos identificadores.
+      for (final item in fixedIncomeConfigurations) {
+        final record = Map<String, dynamic>.from(item as Map);
+
+        // Conserva el identificador original para reconstruir las relaciones.
+        final originalId = (record.remove('id_configuracion') as num).toInt();
+
+        // Asocia la configuración al perfil local actual.
+        record['id_usuario'] = idUsuario;
+
+        // Inserta la configuración y registra el nuevo identificador.
+        fixedIncomeConfigurationIds[originalId] = await txn.insert(
+          'ingreso_fijo_configuracion',
+          record,
+        );
+      }
+
+      // Obtiene las recepciones de ingresos fijos del respaldo.
+      // Si el respaldo es antiguo, utiliza una lista vacía.
+      final fixedIncomeReceipts =
+          (backupData['fixed_income_receipts'] as List? ?? []);
+
+      // Restaura las recepciones y reconstruye su relación
+      // con las configuraciones de ingresos fijos.
+      for (final item in fixedIncomeReceipts) {
+        final record = Map<String, dynamic>.from(item as Map);
+
+        // Conserva el identificador original de la recepción.
+        final originalId = (record.remove('id_recepcion') as num).toInt();
+
+        // Asigna el nuevo identificador de configuración.
+        record['id_configuracion'] = _requireMappedId(
+          record['id_configuracion'],
+          fixedIncomeConfigurationIds,
+        );
+
+        // Inserta la recepción y registra su nuevo identificador.
+        fixedIncomeReceiptIds[originalId] = await txn.insert(
+          'ingreso_fijo_recepcion',
+          record,
+        );
+      }
+
+      // Restaura los ingresos y registra sus nuevos identificadores.
       for (final item in backupData['incomes'] as List) {
         final record = Map<String, dynamic>.from(item as Map);
 
-        // Elimina el ID original para generar uno nuevo.
-        record.remove('id_ingreso');
+        // Conserva el identificador original del respaldo.
+        final originalId = (record.remove('id_ingreso') as num).toInt();
 
         final oldCategoryId = record['id_categoria'];
 
@@ -653,8 +807,43 @@ class BackupService {
             ? null
             : _requireMappedId(oldCategoryId, categoryIds);
 
-        // Inserta el ingreso con un nuevo identificador.
-        await txn.insert('ingreso', record);
+        // Inserta el ingreso y conserva la relación entre identificadores.
+        incomeIds[originalId] = await txn.insert('ingreso', record);
+      }
+
+      // Obtiene los abonos de ingresos fijos del respaldo.
+      // Si el respaldo es antiguo, utiliza una lista vacía.
+      final fixedIncomePayments =
+          (backupData['fixed_income_payments'] as List? ?? []);
+
+      // Restaura los abonos reconstruyendo sus relaciones.
+      for (final item in fixedIncomePayments) {
+        final record = Map<String, dynamic>.from(item as Map);
+
+        // Elimina el identificador original del abono.
+        record.remove('id_abono');
+
+        // Reconstruye la relación con la recepción restaurada.
+        record['id_recepcion'] = _requireMappedId(
+          record['id_recepcion'],
+          fixedIncomeReceiptIds,
+        );
+
+        // Reconstruye la relación con el ingreso fijo.
+        record['id_ingreso_fijo'] = _requireMappedId(
+          record['id_ingreso_fijo'],
+          incomeIds,
+        );
+
+        // Reconstruye la relación con el ingreso adicional, si existe.
+        final oldAdditionalIncomeId = record['id_ingreso_adicional'];
+
+        record['id_ingreso_adicional'] = oldAdditionalIncomeId == null
+            ? null
+            : _requireMappedId(oldAdditionalIncomeId, incomeIds);
+
+        // Inserta el abono restaurado.
+        await txn.insert('ingreso_fijo_abono', record);
       }
 
       // Restaura las metas y registra sus nuevos identificadores.

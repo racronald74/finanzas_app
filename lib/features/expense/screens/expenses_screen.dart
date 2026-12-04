@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../providers/expense_provider.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/income_provider.dart';
 import '../../../providers/budget_provider.dart';
 import '../widgets/expense_card.dart';
@@ -95,9 +95,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     super.initState();
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      // Obtiene el perfil local de la aplicación.
+      final localProfileProvider = Provider.of<LocalProfileProvider>(
+        context,
+        listen: false,
+      );
 
-      final usuario = authProvider.currentUser;
+      final usuario = localProfileProvider.currentUser;
 
       if (usuario == null) return;
 
@@ -122,7 +126,11 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
   /// Actualiza el resumen del presupuesto para el período actual.
   Future<void> _updateBudget() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el proveedor del perfil local.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
     final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
 
@@ -133,7 +141,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
     final budgetProvider = Provider.of<BudgetProvider>(context, listen: false);
 
-    final usuario = authProvider.currentUser;
+    final usuario = localProfileProvider.currentUser;
 
     if (usuario == null) return;
 
@@ -348,8 +356,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                                 return ExpenseCard(
                                   expense: gasto,
                                   onEdit: () async {
-                                    final authProvider =
-                                        Provider.of<AuthProvider>(
+                                    final localProfileProvider =
+                                        Provider.of<LocalProfileProvider>(
                                           context,
                                           listen: false,
                                         );
@@ -370,8 +378,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
                                     if (!mounted) return;
 
-                                    final usuario = authProvider.currentUser;
-
+                                    final usuario =
+                                        localProfileProvider.currentUser;
                                     if (usuario != null) {
                                       await expenseProvider.loadExpenses(
                                         usuario.idUsuario!,
@@ -381,8 +389,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                                     }
                                   },
                                   onDelete: () async {
-                                    final authProvider =
-                                        Provider.of<AuthProvider>(
+                                    final localProfileProvider =
+                                        Provider.of<LocalProfileProvider>(
                                           context,
                                           listen: false,
                                         );
@@ -397,7 +405,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                                       context,
                                     );
 
-                                    final usuario = authProvider.currentUser;
+                                    final usuario =
+                                        localProfileProvider.currentUser;
 
                                     if (usuario == null) return;
 
@@ -498,11 +507,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       height: 48,
                       child: ElevatedButton.icon(
                         onPressed: () async {
-                          final authProvider = Provider.of<AuthProvider>(
-                            context,
-                            listen: false,
-                          );
-
+                          // Obtiene el proveedor del perfil local.
+                          final localProfileProvider =
+                              Provider.of<LocalProfileProvider>(
+                                context,
+                                listen: false,
+                              );
                           final expenseProvider = Provider.of<ExpenseProvider>(
                             context,
                             listen: false,
@@ -517,7 +527,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
                           if (!mounted) return;
 
-                          final usuario = authProvider.currentUser;
+                          final usuario = localProfileProvider.currentUser;
 
                           if (usuario != null) {
                             await expenseProvider.loadExpenses(

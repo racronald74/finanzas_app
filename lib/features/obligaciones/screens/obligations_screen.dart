@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/obligation_provider.dart';
 import '../../../shared/helpers/currency_formatter.dart';
 import '../../../shared/themes/app_colors.dart';
@@ -65,18 +65,23 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
     });
   }
 
-  /// Carga las obligaciones del usuario autenticado.
+  /// Carga las obligaciones del perfil local.
   Future<void> _loadObligations() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    // Obtiene el perfil local del usuario.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
     final obligationProvider = Provider.of<ObligationProvider>(
       context,
       listen: false,
     );
 
-    final usuario = authProvider.currentUser;
+    final usuario = localProfileProvider.currentUser;
 
-    if (usuario == null) return;
+    // Verifica que exista un perfil local válido.
+    if (usuario == null || usuario.idUsuario == null) return;
 
     await obligationProvider.loadObligations(usuario.idUsuario!);
   }
@@ -386,10 +391,11 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                           }
 
                           // Obtiene los proveedores necesarios.
-                          final authProvider = Provider.of<AuthProvider>(
-                            context,
-                            listen: false,
-                          );
+                          final localProfileProvider =
+                              Provider.of<LocalProfileProvider>(
+                                context,
+                                listen: false,
+                              );
 
                           final incomeProvider = Provider.of<IncomeProvider>(
                             context,
@@ -406,9 +412,13 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                             listen: false,
                           );
 
-                          final usuario = authProvider.currentUser;
+                          // Recupera el perfil local para actualizar los datos financieros.
+                          final usuario = localProfileProvider.currentUser;
 
-                          if (usuario == null) return;
+                          // Verifica que exista un perfil local válido.
+                          if (usuario == null || usuario.idUsuario == null) {
+                            return;
+                          }
 
                           // Recarga ingresos y gastos después del pago.
                           await incomeProvider.loadIncomeData(

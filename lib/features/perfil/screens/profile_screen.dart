@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 
 import '../../../data/services/backup_service.dart';
 
@@ -172,8 +172,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
 
-    // Obtiene los datos del usuario autenticado.
-    final user = context.read<AuthProvider>().currentUser;
+    // Obtiene los datos del perfil local.
+    final user = context.read<LocalProfileProvider>().currentUser;
 
     _nombreController = TextEditingController(text: user?.nombre ?? '');
     _correoController = TextEditingController(text: user?.correo ?? '');
@@ -203,51 +203,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
         '${date.year}';
   }
 
-  /// Guarda los cambios del perfil.
+  /// Guarda los cambios del perfil local.
   Future<void> _saveProfile() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final authProvider = context.read<AuthProvider>();
+    // Obtiene el proveedor del perfil local.
+    final localProfileProvider = context.read<LocalProfileProvider>();
 
-    final success = await authProvider.updateProfile(
+    final success = await localProfileProvider.updateProfile(
       nombre: _nombreController.text,
       correo: _correoController.text,
     );
 
     if (!mounted) return;
 
+    // Muestra el resultado de la actualización.
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(authProvider.profileMessage),
-        backgroundColor: success ? Colors.green : Colors.red,
-      ),
-    );
-  }
-
-  /// Muestra el formulario para cambiar la contraseña.
-  Future<void> _showChangePasswordDialog() async {
-    // Obtiene el proveedor de autenticación.
-    final authProvider = context.read<AuthProvider>();
-
-    // Conserva el acceso al mensaje de la pantalla.
-    final messenger = ScaffoldMessenger.of(context);
-
-    // Abre el diálogo y espera el resultado.
-    final success = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        return _ChangePasswordDialog(authProvider: authProvider);
-      },
-    );
-
-    // Comprueba que la pantalla siga activa y que no se haya cancelado.
-    if (!mounted || success == null) return;
-
-    // Muestra el resultado de la operación.
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(authProvider.profileMessage),
+        content: Text(
+          localProfileProvider.message ??
+              (success
+                  ? 'Perfil actualizado correctamente.'
+                  : 'No fue posible actualizar el perfil.'),
+        ),
         backgroundColor: success ? Colors.green : Colors.red,
       ),
     );
@@ -255,8 +233,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final authProvider = context.watch<AuthProvider>();
-    final user = authProvider.currentUser;
+    // Obtiene el perfil local y observa sus cambios.
+    final localProfileProvider = context.watch<LocalProfileProvider>();
+    final user = localProfileProvider.currentUser;
     final highContrast = _isHighContrast(context);
 
     // Define los colores de los campos según el tema.
@@ -269,7 +248,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         appBar: AppBar(title: const Text('Datos personales')),
         body: Center(
           child: Text(
-            'No hay un usuario autenticado',
+            'No hay un perfil local disponible',
             style: TextStyle(color: textColor),
           ),
         ),
@@ -430,35 +409,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
 
-              // Sección para administrar la seguridad de la cuenta.
-              Text(
-                'Seguridad de la cuenta',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: textColor,
-                ),
-              ),
-
-              const SizedBox(height: 8),
-
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.lock_outline, color: textColor),
-                title: Text(
-                  'Cambiar contraseña',
-                  style: TextStyle(color: textColor),
-                ),
-                subtitle: Text(
-                  'Actualiza la contraseña de tu cuenta',
-                  style: TextStyle(color: textColor),
-                ),
-                trailing: Icon(Icons.chevron_right, color: textColor),
-                onTap: _showChangePasswordDialog,
-              ),
-
-              const SizedBox(height: 24),
-
               // Sección para gestionar las copias de seguridad.
               Text(
                 'Copia de seguridad',
@@ -538,8 +488,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: authProvider.isLoading ? null : _saveProfile,
-                  icon: authProvider.isLoading
+                  onPressed: localProfileProvider.isLoading
+                      ? null
+                      : _saveProfile,
+                  icon: localProfileProvider.isLoading
                       ? const SizedBox(
                           width: 18,
                           height: 18,
@@ -550,7 +502,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         )
                       : const Icon(Icons.save_outlined),
                   label: Text(
-                    authProvider.isLoading ? 'Guardando...' : 'Guardar cambios',
+                    localProfileProvider.isLoading
+                        ? 'Guardando...'
+                        : 'Guardar cambios',
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: highContrast
@@ -695,12 +649,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       if (!mounted || restoreConfirmed != true) return;
 
-      // Comprueba que exista un usuario autenticado con ID válido.
-      final user = context.read<AuthProvider>().currentUser;
+      // Comprueba que exista un perfil local con ID válido.
+      final user = context.read<LocalProfileProvider>().currentUser;
       final idUsuario = user?.idUsuario;
 
       if (idUsuario == null) {
-        throw Exception('No se encontró un usuario autenticado válido.');
+        throw Exception('No se encontró un perfil local válido.');
       }
 
       // Restaura los datos del usuario dentro de una transacción.
@@ -788,196 +742,5 @@ class _ProfileScreenState extends State<ProfileScreen> {
         });
       }
     }
-  }
-}
-
-/// Diálogo encargado de administrar el cambio de contraseña.
-class _ChangePasswordDialog extends StatefulWidget {
-  final AuthProvider authProvider;
-
-  const _ChangePasswordDialog({required this.authProvider});
-
-  @override
-  State<_ChangePasswordDialog> createState() => _ChangePasswordDialogState();
-}
-
-class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
-  // Controladores propios del diálogo.
-  final _currentPasswordController = TextEditingController();
-  final _newPasswordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
-
-  // Clave para validar el formulario.
-  final _formKey = GlobalKey<FormState>();
-
-  // Controla la visibilidad de las contraseñas.
-  bool _obscureCurrentPassword = true;
-  bool _obscureNewPassword = true;
-  bool _obscureConfirmPassword = true;
-
-  // Indica si se está procesando el cambio.
-  bool _isLoading = false;
-
-  @override
-  void dispose() {
-    // Libera los controladores cuando Flutter retira el diálogo.
-    _currentPasswordController.dispose();
-    _newPasswordController.dispose();
-    _confirmPasswordController.dispose();
-
-    super.dispose();
-  }
-
-  /// Ejecuta el cambio de contraseña.
-  Future<void> _changePassword() async {
-    // Valida los campos antes de continuar.
-    if (!_formKey.currentState!.validate()) return;
-
-    setState(() => _isLoading = true);
-
-    // Solicita el cambio de contraseña al proveedor.
-    final success = await widget.authProvider.updatePassword(
-      contrasenaActual: _currentPasswordController.text,
-      nuevaContrasena: _newPasswordController.text,
-    );
-
-    // Comprueba que el diálogo siga activo.
-    if (!mounted) return;
-
-    // Devuelve el resultado a la pantalla del perfil.
-    Navigator.of(context).pop(success);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Cambiar contraseña'),
-      content: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Para proteger tu cuenta, ingresa tu contraseña actual '
-                'y establece una nueva.',
-              ),
-              const SizedBox(height: 20),
-
-              // Campo de contraseña actual.
-              TextFormField(
-                controller: _currentPasswordController,
-                obscureText: _obscureCurrentPassword,
-                decoration: InputDecoration(
-                  labelText: 'Contraseña actual',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscureCurrentPassword
-                          ? Icons.visibility_off
-                          : Icons.visibility,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        _obscureCurrentPassword = !_obscureCurrentPassword;
-                      });
-                    },
-                  ),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Ingresa tu contraseña actual';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-
-              // Campo de nueva contraseña.
-              TextFormField(
-                controller: _newPasswordController,
-                obscureText: _obscureNewPassword,
-                decoration: InputDecoration(
-                  labelText: 'Nueva contraseña',
-                  prefixIcon: const Icon(Icons.lock_reset),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscureNewPassword
-                          ? Icons.visibility_off
-                          : Icons.visibility,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        _obscureNewPassword = !_obscureNewPassword;
-                      });
-                    },
-                  ),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Ingresa la nueva contraseña';
-                  }
-                  if (value.length < 8) {
-                    return 'Debe tener al menos 8 caracteres';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-
-              // Campo para confirmar la nueva contraseña.
-              TextFormField(
-                controller: _confirmPasswordController,
-                obscureText: _obscureConfirmPassword,
-                decoration: InputDecoration(
-                  labelText: 'Confirmar nueva contraseña',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscureConfirmPassword
-                          ? Icons.visibility_off
-                          : Icons.visibility,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        _obscureConfirmPassword = !_obscureConfirmPassword;
-                      });
-                    },
-                  ),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Confirma la nueva contraseña';
-                  }
-                  if (value != _newPasswordController.text) {
-                    return 'Las contraseñas no coinciden';
-                  }
-                  return null;
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        // Permite cancelar mientras no haya una operación en curso.
-        TextButton(
-          onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
-        ),
-
-        // Ejecuta el cambio de contraseña.
-        ElevatedButton(
-          onPressed: _isLoading ? null : _changePassword,
-          child: _isLoading
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Actualizar contraseña'),
-        ),
-      ],
-    );
   }
 }

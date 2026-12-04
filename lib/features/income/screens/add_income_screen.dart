@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../data/models/category_model.dart';
 import '../../../data/models/income_model.dart';
 import '../../../data/services/category_service.dart';
-import '../../../providers/auth_provider.dart';
+import '../../../providers/local_profile_provider.dart';
 import '../../../providers/income_provider.dart';
 
 // Pantalla para agregar o editar un ingreso en la aplicación.
@@ -270,11 +270,17 @@ class _AddIncomeScreenState extends State<AddIncomeScreen> {
       return;
     }
 
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final user = authProvider.currentUser;
+    // Obtiene el perfil local de la aplicación.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
 
-    if (user == null) {
-      _showMessage('Usuario no autenticado');
+    final user = localProfileProvider.currentUser;
+
+    // Verifica que el perfil local esté inicializado.
+    if (user == null || user.idUsuario == null) {
+      _showMessage('No fue posible obtener el perfil local');
       return;
     }
 

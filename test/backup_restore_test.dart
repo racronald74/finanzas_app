@@ -169,6 +169,185 @@ void main() {
       expect(incomesB.first['fuente'], 'Ingreso original B');
     });
 
+    test(
+      'Restaura configuraciones, recepciones y abonos de ingresos fijos',
+      () async {
+        // Arrange: crea el usuario que recibirá el respaldo.
+        final userId = await createUser(
+          'Usuario Ingresos Fijos',
+          'ingresosfijos@test.com',
+        );
+
+        // Prepara un respaldo con dos ingresos relacionados con un abono.
+        final backupData = createBackupData(
+          incomes: [
+            {
+              'id_ingreso': 9001,
+              'monto': 1000000.0,
+              'fecha': '2026-11-30',
+              'fuente': 'Salario',
+              'descripcion': 'Ingreso fijo',
+              'origen': 'Manual',
+              'tipo': 'FIJO',
+              'id_categoria': null,
+              'id_usuario': 900,
+            },
+            {
+              'id_ingreso': 9002,
+              'monto': 200000.0,
+              'fecha': '2026-11-30',
+              'fuente': 'Ingreso adicional',
+              'descripcion': 'Excedente recibido',
+              'origen': 'Manual',
+              'tipo': 'ADICIONAL',
+              'id_categoria': null,
+              'id_usuario': 900,
+            },
+          ],
+        );
+
+        // Agrega una configuración mensual de ingreso fijo.
+        backupData['fixed_income_configurations'] = [
+          {
+            'id_configuracion': 9100,
+            'id_usuario': 900,
+            'monto': 1000000.0,
+            'periodicidad': 'MENSUAL',
+            'fecha_inicio': '2026-11-01',
+            'fecha_fin': null,
+            'fecha_referencia': '2026-11-30',
+            'dia_pago_1': null,
+            'dia_pago_2': null,
+            'estado': 'ACTIVA',
+            'fecha_registro': '2026-11-01',
+          },
+        ];
+
+        // Agrega una recepción asociada a la configuración.
+        backupData['fixed_income_receipts'] = [
+          {
+            'id_recepcion': 9200,
+            'id_configuracion': 9100,
+            'fecha_programada_original': '2026-11-30',
+            'fecha_programada': '2026-11-30',
+            'monto_esperado': 1000000.0,
+            'estado': 'RECIBIDO',
+            'fecha_generacion': '2026-11-01',
+            'fecha_cancelacion': null,
+          },
+        ];
+
+        // Agrega un abono relacionado con la recepción y los dos ingresos.
+        backupData['fixed_income_payments'] = [
+          {
+            'id_abono': 9300,
+            'id_recepcion': 9200,
+            'monto_total_recibido': 1200000.0,
+            'monto_aplicado': 1000000.0,
+            'monto_excedente': 200000.0,
+            'fecha_recepcion': '2026-11-30',
+            'fecha_registro': '2026-11-30',
+            'id_ingreso_fijo': 9001,
+            'id_ingreso_adicional': 9002,
+          },
+        ];
+
+        // Act: restaura el respaldo.
+        await backupService.restoreUserData(
+          idUsuario: userId,
+          backupData: backupData,
+        );
+
+        final db = await databaseHelper.database;
+
+        // Consulta la configuración restaurada.
+        final configurations = await db.query(
+          'ingreso_fijo_configuracion',
+          where: 'id_usuario = ?',
+          whereArgs: [userId],
+        );
+
+        expect(configurations.length, 1);
+        expect(configurations.first['monto'], 1000000.0);
+
+        // Consulta la recepción restaurada.
+        final receipts = await db.query('ingreso_fijo_recepcion');
+
+        expect(receipts.length, 1);
+        expect(
+          receipts.first['id_configuracion'],
+          configurations.first['id_configuracion'],
+        );
+
+        // Consulta el abono restaurado.
+        final payments = await db.query('ingreso_fijo_abono');
+
+        expect(payments.length, 1);
+        expect(payments.first['id_recepcion'], receipts.first['id_recepcion']);
+
+        // Comprueba que las referencias a los ingresos sean correctas.
+        final restoredIncomes = await db.query(
+          'ingreso',
+          where: 'id_usuario = ?',
+          whereArgs: [userId],
+        );
+
+        expect(restoredIncomes.length, 2);
+
+        final restoredIncomeIds = restoredIncomes
+            .map((income) => income['id_ingreso'])
+            .toSet();
+
+        expect(restoredIncomeIds, contains(payments.first['id_ingreso_fijo']));
+
+        expect(
+          restoredIncomeIds,
+          contains(payments.first['id_ingreso_adicional']),
+        );
+
+        // Comprueba que los identificadores originales fueron reemplazados.
+        expect(configurations.first['id_configuracion'], isNot(9100));
+        expect(receipts.first['id_recepcion'], isNot(9200));
+        expect(payments.first['id_abono'], isNot(9300));
+      },
+    );
+
+    test(
+      'Acepta respaldos antiguos sin las secciones de ingresos fijos',
+      () async {
+        // Arrange: crea el usuario que recibirá el respaldo.
+        final userId = await createUser(
+          'Usuario Respaldo Antiguo',
+          'antiguo@test.com',
+        );
+
+        // Crea un respaldo sin las tres secciones nuevas.
+        final backupData = createBackupData();
+
+        // Act: restaura el respaldo antiguo.
+        await backupService.restoreUserData(
+          idUsuario: userId,
+          backupData: backupData,
+        );
+
+        final db = await databaseHelper.database;
+
+        // Assert: la restauración termina sin generar errores.
+        expect(
+          await db.query(
+            'ingreso_fijo_configuracion',
+            where: 'id_usuario = ?',
+            whereArgs: [userId],
+          ),
+          isEmpty,
+        );
+
+        expect(await db.query('ingreso_fijo_recepcion'), isEmpty);
+
+        expect(await db.query('ingreso_fijo_abono'), isEmpty);
+      },
+    );
+
     test('Conserva las categorías del sistema '
         'y restaura las categorías personalizadas', () async {
       // Arrange: crea el usuario que recibirá el respaldo.
@@ -437,6 +616,108 @@ void main() {
 
         // Comprueba que el grupo ya no utiliza el ID original del respaldo.
         expect(newOriginalId, isNot(900));
+      },
+    );
+
+    test(
+      'Exporta los datos de ingresos fijos únicamente del usuario solicitado',
+      () async {
+        // Arrange: crea dos usuarios para comprobar el aislamiento de datos.
+        final userId = await createUser(
+          'Usuario Principal',
+          'principal@test.com',
+        );
+
+        final otherUserId = await createUser('Otro Usuario', 'otro@test.com');
+
+        final db = await databaseHelper.database;
+
+        // Crea una configuración de ingreso fijo para el usuario principal.
+        final configurationId = await db.insert('ingreso_fijo_configuracion', {
+          'id_usuario': userId,
+          'monto': 1000000.0,
+          'periodicidad': 'MENSUAL',
+          'fecha_inicio': '2026-11-01',
+          'fecha_referencia': '2026-11-30',
+          'estado': 'ACTIVA',
+        });
+
+        // Crea otra configuración para el segundo usuario.
+        final otherConfigurationId = await db
+            .insert('ingreso_fijo_configuracion', {
+              'id_usuario': otherUserId,
+              'monto': 2000000.0,
+              'periodicidad': 'MENSUAL',
+              'fecha_inicio': '2026-11-01',
+              'fecha_referencia': '2026-11-30',
+              'estado': 'ACTIVA',
+            });
+
+        // Registra una recepción para cada configuración.
+        final receiptId = await db.insert('ingreso_fijo_recepcion', {
+          'id_configuracion': configurationId,
+          'fecha_programada_original': '2026-11-30',
+          'fecha_programada': '2026-11-30',
+          'monto_esperado': 1000000.0,
+          'estado': 'PENDIENTE',
+        });
+
+        await db.insert('ingreso_fijo_recepcion', {
+          'id_configuracion': otherConfigurationId,
+          'fecha_programada_original': '2026-11-30',
+          'fecha_programada': '2026-11-30',
+          'monto_esperado': 2000000.0,
+          'estado': 'PENDIENTE',
+        });
+
+        // Crea el ingreso necesario para registrar el abono.
+        await createIncome(userId: userId, amount: 1000000, source: 'Salario');
+
+        // Recupera el identificador del ingreso creado.
+        final incomes = await db.query(
+          'ingreso',
+          columns: ['id_ingreso'],
+          where: 'id_usuario = ?',
+          whereArgs: [userId],
+        );
+
+        final incomeId = (incomes.first['id_ingreso'] as num).toInt();
+
+        // Registra el abono asociado a la recepción del usuario principal.
+        await db.insert('ingreso_fijo_abono', {
+          'id_recepcion': receiptId,
+          'monto_total_recibido': 1000000.0,
+          'monto_aplicado': 1000000.0,
+          'monto_excedente': 0.0,
+          'fecha_recepcion': '2026-11-30',
+          'id_ingreso_fijo': incomeId,
+          'id_ingreso_adicional': null,
+        });
+
+        // Act: recopila los datos del usuario principal.
+        final backupData = await backupService.collectUserData(userId);
+
+        // Assert: comprueba que solo se exporten sus configuraciones.
+        final configurations =
+            backupData['fixed_income_configurations'] as List;
+
+        expect(configurations.length, 1);
+        expect(configurations.first['id_usuario'], userId);
+
+        // Comprueba que solo se exporten sus recepciones.
+        final receipts = backupData['fixed_income_receipts'] as List;
+
+        expect(receipts.length, 1);
+        expect(receipts.first['id_recepcion'], receiptId);
+
+        // Comprueba que solo se exporten sus abonos.
+        final payments = backupData['fixed_income_payments'] as List;
+
+        expect(payments.length, 1);
+        expect(payments.first['id_recepcion'], receiptId);
+
+        // Comprueba que el abono conserve la referencia al ingreso.
+        expect(payments.first['id_ingreso_fijo'], incomeId);
       },
     );
   });
