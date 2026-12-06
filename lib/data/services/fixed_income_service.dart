@@ -54,6 +54,52 @@ class FixedIncomeService {
     return dates.isEmpty ? null : dates.first;
   }
 
+  /// Consulta las fechas de recepción programadas dentro de un rango.
+  ///
+  /// Este método no crea registros en SQLite. Permite reutilizar
+  /// el cálculo de periodicidad para generar proyecciones futuras.
+  Future<List<DateTime>> getScheduledDates(
+    FixedIncomeConfigModel config, {
+    required DateTime desde,
+    required DateTime hasta,
+  }) async {
+    // Normaliza las fechas para trabajar únicamente con días.
+    var fechaInicio = _dateOnly(desde);
+    var fechaFin = _dateOnly(hasta);
+
+    // Evita consultas con rangos invertidos.
+    if (fechaFin.isBefore(fechaInicio)) {
+      return [];
+    }
+
+    // Valida la configuración antes de calcular las recepciones.
+    _validateConfig(config);
+
+    // Respeta la fecha de inicio de la configuración.
+    final fechaInicioConfig = _dateOnly(DateTime.parse(config.fechaInicio));
+
+    if (fechaInicio.isBefore(fechaInicioConfig)) {
+      fechaInicio = fechaInicioConfig;
+    }
+
+    // Respeta la fecha de finalización, si está configurada.
+    if (config.fechaFin != null) {
+      final fechaFinConfig = _dateOnly(DateTime.parse(config.fechaFin!));
+
+      if (fechaFin.isAfter(fechaFinConfig)) {
+        fechaFin = fechaFinConfig;
+      }
+    }
+
+    // Si el rango no contiene fechas válidas, devuelve una lista vacía.
+    if (fechaFin.isBefore(fechaInicio)) {
+      return [];
+    }
+
+    // Reutiliza el cálculo existente sin guardar recepciones.
+    return _calculateScheduledDates(config, fechaInicio, fechaFin);
+  }
+
   /// Crea una nueva configuración de ingreso fijo después de validar sus datos.
   Future<int> createConfig(FixedIncomeConfigModel config) async {
     // Valida el monto y las reglas de periodicidad.

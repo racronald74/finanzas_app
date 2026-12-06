@@ -3,7 +3,9 @@ import 'package:sqflite/sqflite.dart';
 import '../../../data/database/database_helper.dart';
 import '../../../data/models/debt_model.dart';
 import '../../../data/models/debt_payment_model.dart';
+import '../../../data/models/amortization_installment_model.dart';
 import '../../../data/models/expense_model.dart';
+import '../../../data/repositories/amortization_schedule_repository.dart';
 import '../../../data/repositories/debt_repository.dart';
 import '../../../data/repositories/expense_repository.dart';
 import 'debt_amortization_service.dart';
@@ -16,6 +18,8 @@ import '../../../data/services/notification_service.dart';
 /// las reglas de negocio definidas para el módulo.
 class DebtService {
   final DebtRepository _debtRepository = DebtRepository();
+  final AmortizationScheduleRepository _scheduleRepository =
+      AmortizationScheduleRepository();
   final ExpenseRepository _expenseRepository = ExpenseRepository();
   final DatabaseHelper _databaseHelper = DatabaseHelper.instance;
 
@@ -57,8 +61,32 @@ class DebtService {
       cuotaMensual: cuotaMensual,
     );
 
-    // Guarda la deuda y obtiene su identificador.
-    final idDeuda = await _debtRepository.insertDebt(nuevaDeuda);
+    // Guarda la deuda y su calendario como una única operación atómica.
+    final idDeuda = await _databaseHelper.transaction<int>((transaction) async {
+      final id = await _debtRepository.insertDebt(
+        nuevaDeuda,
+        executor: transaction,
+      );
+
+      // Solo las deudas con plazo tienen cuotas programables.
+      if (nuevaDeuda.plazo != null) {
+        final installments = _buildInstallments(
+          debt: nuevaDeuda.copyWith(idDeuda: id),
+          firstInstallmentNumber: 1,
+          firstDueDate: _monthlyAnniversary(
+            _parseDateOnly(nuevaDeuda.fechaInicio),
+            1,
+          ),
+          termInMonths: nuevaDeuda.plazo!,
+        );
+        await _scheduleRepository.insertInstallments(
+          installments,
+          executor: transaction,
+        );
+      }
+
+      return id;
+    });
 
     // Consulta la deuda registrada para obtener sus datos completos.
     final deudaCreada = await _debtRepository.getDebtById(idDeuda);
@@ -568,6 +596,17 @@ class DebtService {
 
       await _debtRepository.updateDebt(updatedDebt, executor: transaction);
 
+      // Refleja la distribución registrada en las cuotas pendientes más
+      // antiguas. Así un pago parcial conserva su saldo programado.
+      await _applyOrdinaryPaymentToSchedule(
+        debtId: debt.idDeuda!,
+        paymentDate: payment.fecha,
+        paymentAmount: paymentAmount,
+        interestPayment: interestPayment,
+        principalPayment: principalPayment,
+        transaction: transaction,
+      );
+
       // Busca la categoría de sistema "Pago de deuda".
       final categoryId = await _getDebtPaymentCategoryId(transaction);
 
@@ -610,6 +649,20 @@ class DebtService {
   /// Obtiene el historial de pagos de una deuda.
   Future<List<DebtPaymentModel>> getPaymentsByDebt(int idDeuda) async {
     return await _debtRepository.getPaymentsByDebt(idDeuda);
+  }
+
+  /// Obtiene el calendario persistido de una deuda en orden de vencimiento.
+  Future<List<AmortizationInstallmentModel>> getAmortizationSchedule(
+    int idDeuda,
+  ) async {
+    var schedule = await _scheduleRepository.getByDebt(idDeuda);
+    if (schedule.isNotEmpty) return schedule;
+
+    // Las bases anteriores a la versión 24 no tenían cuotas individuales.
+    // Genera un plan futuro sin inventar movimientos históricos inexistentes.
+    await _createFutureScheduleForExistingDebt(idDeuda);
+    schedule = await _scheduleRepository.getByDebt(idDeuda);
+    return schedule;
   }
 
   /// Registra un abono extraordinario directamente al capital.
@@ -827,6 +880,14 @@ class DebtService {
 
       await _debtRepository.updateDebt(updatedDebt, executor: transaction);
 
+      // Un abono extraordinario modifica plazo o cuota. Conserva las cuotas
+      // ya pagadas y reemplaza las pendientes por el nuevo plan financiero.
+      await _regenerateOutstandingSchedule(
+        debt: updatedDebt,
+        paymentDate: paymentDate,
+        transaction: transaction,
+      );
+
       // Obtiene la categoría utilizada para los gastos de deuda.
       final categoryId = await _getDebtPaymentCategoryId(transaction);
 
@@ -866,6 +927,213 @@ class DebtService {
 
     // Devuelve el identificador del abono registrado.
     return paymentId;
+  }
+
+  // ---------------------------------------------------------------------------
+  // CALENDARIO DE AMORTIZACIÓN
+  // ---------------------------------------------------------------------------
+
+  /// Construye cuotas francesas a partir de las condiciones vigentes.
+  ///
+  /// La última cuota absorbe cualquier diferencia de redondeo para que el
+  /// saldo final del calendario sea exactamente cero.
+  List<AmortizationInstallmentModel> _buildInstallments({
+    required DebtModel debt,
+    required int firstInstallmentNumber,
+    required DateTime firstDueDate,
+    required int termInMonths,
+  }) {
+    if (debt.idDeuda == null || termInMonths <= 0) return [];
+
+    final monthlyRate = _amortizationService.calculateMonthlyRate(
+      debt.tasaInteresEA,
+    );
+    final fixedInstallment = _roundCurrency(
+      debt.cuotaMensual ??
+          _amortizationService.calculateMonthlyInstallment(
+            principal: debt.saldoCapital,
+            monthlyRate: monthlyRate,
+            termInMonths: termInMonths,
+          ),
+    );
+    final originalStartDate = _parseDateOnly(debt.fechaInicio);
+    var remainingCapital = _roundCurrency(debt.saldoCapital);
+    final installments = <AmortizationInstallmentModel>[];
+
+    for (var index = 0; index < termInMonths; index++) {
+      final isLastInstallment = index == termInMonths - 1;
+      final openingCapital = remainingCapital;
+      final scheduledInterest = _roundCurrency(openingCapital * monthlyRate);
+      final scheduledPrincipal = isLastInstallment
+          ? openingCapital
+          : _roundCurrency(
+              fixedInstallment - scheduledInterest,
+            ).clamp(0, openingCapital).toDouble();
+      final installmentAmount = _roundCurrency(
+        scheduledInterest + scheduledPrincipal,
+      );
+      remainingCapital = _roundCurrency(openingCapital - scheduledPrincipal);
+
+      // Conserva el día original de la deuda para meses con distinta duración.
+      final monthsFromStart =
+          _monthsBetween(originalStartDate, firstDueDate) + index;
+      final dueDate = _monthlyAnniversary(originalStartDate, monthsFromStart);
+
+      installments.add(
+        AmortizationInstallmentModel(
+          idDeuda: debt.idDeuda!,
+          numeroCuota: firstInstallmentNumber + index,
+          fechaVencimiento: _formatDate(dueDate),
+          capitalInicial: openingCapital,
+          interesProgramado: scheduledInterest,
+          abonoCapitalProgramado: scheduledPrincipal,
+          valorCuota: installmentAmount,
+          saldoCapitalFinal: remainingCapital,
+        ),
+      );
+    }
+
+    return installments;
+  }
+
+  /// Aplica un pago ordinario a las cuotas pendientes más antiguas.
+  Future<void> _applyOrdinaryPaymentToSchedule({
+    required int debtId,
+    required String paymentDate,
+    required double paymentAmount,
+    required double interestPayment,
+    required double principalPayment,
+    required DatabaseExecutor transaction,
+  }) async {
+    final outstanding = await _scheduleRepository.getOutstandingByDebt(
+      debtId,
+      executor: transaction,
+    );
+    var remainingAmount = paymentAmount;
+    var remainingInterest = interestPayment;
+
+    for (final installment in outstanding) {
+      if (remainingAmount <= 0) break;
+
+      final pendingInstallment = _roundCurrency(
+        installment.valorCuota - installment.montoPagado,
+      );
+      if (pendingInstallment <= 0) continue;
+
+      final appliedAmount = remainingAmount < pendingInstallment
+          ? remainingAmount
+          : pendingInstallment;
+      final appliedInterest = remainingInterest < appliedAmount
+          ? remainingInterest
+          : appliedAmount;
+      final appliedPrincipal = _roundCurrency(appliedAmount - appliedInterest);
+      final newAmount = _roundCurrency(installment.montoPagado + appliedAmount);
+      final isPaid = newAmount >= installment.valorCuota;
+
+      await _scheduleRepository.updateInstallment(
+        installment.copyWith(
+          montoPagado: newAmount,
+          interesesPagados: _roundCurrency(
+            installment.interesesPagados + appliedInterest,
+          ),
+          abonoCapitalPagado: _roundCurrency(
+            installment.abonoCapitalPagado + appliedPrincipal,
+          ),
+          estado: isPaid ? 'PAGADA' : 'PARCIAL',
+          fechaPago: paymentDate,
+        ),
+        executor: transaction,
+      );
+
+      remainingAmount = _roundCurrency(remainingAmount - appliedAmount);
+      remainingInterest = _roundCurrency(remainingInterest - appliedInterest);
+    }
+  }
+
+  /// Reemplaza las cuotas no pagadas cuando un abono cambia las condiciones.
+  Future<void> _regenerateOutstandingSchedule({
+    required DebtModel debt,
+    required DateTime paymentDate,
+    required DatabaseExecutor transaction,
+  }) async {
+    final outstanding = await _scheduleRepository.getOutstandingByDebt(
+      debt.idDeuda!,
+      executor: transaction,
+    );
+    if (outstanding.isEmpty) return;
+
+    await _scheduleRepository.deleteOutstandingByDebt(
+      debt.idDeuda!,
+      executor: transaction,
+    );
+    if (debt.estado == 'Pagada' || debt.plazo == null) return;
+
+    final firstNumber = outstanding.first.numeroCuota;
+    final remainingTerm = debt.plazo! - firstNumber + 1;
+    if (remainingTerm <= 0) return;
+
+    final startDate = _parseDateOnly(debt.fechaInicio);
+    var monthsFromStart = 1;
+    var nextDueDate = _monthlyAnniversary(startDate, monthsFromStart);
+    while (nextDueDate.isBefore(paymentDate)) {
+      monthsFromStart++;
+      nextDueDate = _monthlyAnniversary(startDate, monthsFromStart);
+    }
+
+    await _scheduleRepository.insertInstallments(
+      _buildInstallments(
+        debt: debt,
+        firstInstallmentNumber: firstNumber,
+        firstDueDate: nextDueDate,
+        termInMonths: remainingTerm,
+      ),
+      executor: transaction,
+    );
+  }
+
+  /// Genera el calendario futuro de una deuda creada antes de esta versión.
+  Future<void> _createFutureScheduleForExistingDebt(int idDeuda) async {
+    await _databaseHelper.transaction<void>((transaction) async {
+      final existing = await _scheduleRepository.getOutstandingByDebt(
+        idDeuda,
+        executor: transaction,
+      );
+      if (existing.isNotEmpty) return;
+
+      final debt = await _debtRepository.getDebtById(
+        idDeuda,
+        executor: transaction,
+      );
+      if (debt == null ||
+          debt.estado == 'Pagada' ||
+          debt.plazo == null ||
+          debt.saldoCapital <= 0) {
+        return;
+      }
+
+      final startDate = _parseDateOnly(debt.fechaInicio);
+      final today = _parseDateOnly(DateTime.now().toIso8601String());
+      var monthsFromStart = 1;
+      var nextDueDate = _monthlyAnniversary(startDate, monthsFromStart);
+      while (!nextDueDate.isAfter(today)) {
+        monthsFromStart++;
+        nextDueDate = _monthlyAnniversary(startDate, monthsFromStart);
+      }
+
+      final elapsedMonths = monthsFromStart - 1;
+      final remainingTerm = debt.plazo! - elapsedMonths;
+      if (remainingTerm <= 0) return;
+
+      await _scheduleRepository.insertInstallments(
+        _buildInstallments(
+          debt: debt,
+          firstInstallmentNumber: elapsedMonths + 1,
+          firstDueDate: nextDueDate,
+          termInMonths: remainingTerm,
+        ),
+        executor: transaction,
+      );
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -994,6 +1262,13 @@ class DebtService {
     final day = startDate.day > lastDay ? lastDay : startDate.day;
 
     return DateTime(targetMonth.year, targetMonth.month, day);
+  }
+
+  /// Calcula la distancia mensual entre dos fechas normalizadas.
+  int _monthsBetween(DateTime startDate, DateTime endDate) {
+    return (endDate.year - startDate.year) * 12 +
+        endDate.month -
+        startDate.month;
   }
 
   /// Distribuye un pago ordinario entre intereses pendientes

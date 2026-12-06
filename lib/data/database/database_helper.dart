@@ -285,6 +285,33 @@ class DatabaseHelper {
       )
     ''');
 
+    // Conserva las cuotas programadas de cada deuda con su trazabilidad.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cuota_amortizacion (
+        id_cuota_amortizacion INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_deuda INTEGER NOT NULL,
+        numero_cuota INTEGER NOT NULL,
+        fecha_vencimiento TEXT NOT NULL,
+        capital_inicial REAL NOT NULL CHECK (capital_inicial >= 0),
+        interes_programado REAL NOT NULL CHECK (interes_programado >= 0),
+        abono_capital_programado REAL NOT NULL
+          CHECK (abono_capital_programado >= 0),
+        valor_cuota REAL NOT NULL CHECK (valor_cuota >= 0),
+        saldo_capital_final REAL NOT NULL CHECK (saldo_capital_final >= 0),
+        monto_pagado REAL NOT NULL DEFAULT 0 CHECK (monto_pagado >= 0),
+        intereses_pagados REAL NOT NULL DEFAULT 0
+          CHECK (intereses_pagados >= 0),
+        abono_capital_pagado REAL NOT NULL DEFAULT 0
+          CHECK (abono_capital_pagado >= 0),
+        estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+        fecha_pago TEXT,
+        FOREIGN KEY (id_deuda)
+          REFERENCES deuda(id_deuda)
+          ON DELETE CASCADE,
+        UNIQUE (id_deuda, numero_cuota)
+      )
+    ''');
+
     // Crea la tabla de obligaciones recurrentes.
     await db.execute('''
       CREATE TABLE IF NOT EXISTS obligacion (
@@ -368,6 +395,11 @@ class DatabaseHelper {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_ingreso_fijo_usuario '
       'ON ingreso_fijo_historico(id_usuario)',
+    );
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_cuota_amortizacion_deuda_vencimiento '
+      'ON cuota_amortizacion(id_deuda, fecha_vencimiento)',
     );
   }
 
@@ -706,6 +738,39 @@ CHECK (
       WHERE saldo_capital = 0
         AND saldo_pendiente > 0
     ''');
+
+    // Crea el calendario para bases actualizadas. Las deudas existentes se
+    // mantienen intactas; el servicio genera su calendario al consultarlas.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cuota_amortizacion (
+        id_cuota_amortizacion INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_deuda INTEGER NOT NULL,
+        numero_cuota INTEGER NOT NULL,
+        fecha_vencimiento TEXT NOT NULL,
+        capital_inicial REAL NOT NULL CHECK (capital_inicial >= 0),
+        interes_programado REAL NOT NULL CHECK (interes_programado >= 0),
+        abono_capital_programado REAL NOT NULL
+          CHECK (abono_capital_programado >= 0),
+        valor_cuota REAL NOT NULL CHECK (valor_cuota >= 0),
+        saldo_capital_final REAL NOT NULL CHECK (saldo_capital_final >= 0),
+        monto_pagado REAL NOT NULL DEFAULT 0 CHECK (monto_pagado >= 0),
+        intereses_pagados REAL NOT NULL DEFAULT 0
+          CHECK (intereses_pagados >= 0),
+        abono_capital_pagado REAL NOT NULL DEFAULT 0
+          CHECK (abono_capital_pagado >= 0),
+        estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+        fecha_pago TEXT,
+        FOREIGN KEY (id_deuda)
+          REFERENCES deuda(id_deuda)
+          ON DELETE CASCADE,
+        UNIQUE (id_deuda, numero_cuota)
+      )
+    ''');
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_cuota_amortizacion_deuda_vencimiento '
+      'ON cuota_amortizacion(id_deuda, fecha_vencimiento)',
+    );
 
     // Agrega los campos financieros de los pagos.
     await _addColumnIfMissing(

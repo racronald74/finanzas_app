@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../data/models/debt_model.dart';
 import '../../../data/models/debt_payment_model.dart';
+import '../../../data/models/amortization_installment_model.dart';
 import '../../../providers/debt_provider.dart';
 import '../../../shared/helpers/currency_formatter.dart';
 import 'register_debt_payment_screen.dart';
@@ -57,6 +58,7 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
     }
 
     await provider.loadPayments(_debt.idDeuda!);
+    await provider.loadAmortizationSchedule(_debt.idDeuda!);
   }
 
   /// Calcula el porcentaje pagado de la deuda.
@@ -163,6 +165,8 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
                   _buildSummaryCard(),
                   const SizedBox(height: 16),
                   _buildGeneralInformation(),
+                  const SizedBox(height: 20),
+                  _buildAmortizationSchedule(provider),
                   const SizedBox(height: 20),
                   _buildPaymentHistory(provider),
                 ],
@@ -486,6 +490,65 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
         else
           ...payments.map(_buildPaymentItem),
       ],
+    );
+  }
+
+  /// Muestra las cuotas almacenadas para que el usuario consulte el plan.
+  Widget _buildAmortizationSchedule(DebtProvider provider) {
+    final installments = provider.amortizationSchedule;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Calendario de amortización (${installments.length})',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: _highContrast ? Colors.black : null,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (installments.isEmpty)
+          _buildCard(
+            child: const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Esta deuda no tiene cuotas programadas.'),
+            ),
+          )
+        else
+          ...installments.map(_buildInstallmentItem),
+      ],
+    );
+  }
+
+  /// Construye una fila resumida de una cuota del calendario.
+  Widget _buildInstallmentItem(AmortizationInstallmentModel installment) {
+    final isPaid = installment.estado == 'PAGADA';
+
+    return _buildCard(
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: isPaid ? Colors.green.shade50 : Colors.blue.shade50,
+          child: Text('${installment.numeroCuota}'),
+        ),
+        title: Text('Vence: ${_formatDate(installment.fechaVencimiento)}'),
+        subtitle: Text(
+          'Interés: ${CurrencyFormatter.format(installment.interesProgramado)} '
+          '• Capital: ${CurrencyFormatter.format(installment.abonoCapitalProgramado)}',
+        ),
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              CurrencyFormatter.format(installment.valorCuota),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            Text(isPaid ? 'Pagada' : installment.estado),
+          ],
+        ),
+      ),
     );
   }
 

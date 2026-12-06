@@ -761,7 +761,8 @@ class _AddObligationScreenState extends State<AddObligationScreen> {
       ),
     );
 
-    Navigator.pop(context);
+    // Informa a la pantalla anterior que la obligación fue modificada.
+    Navigator.pop(context, true);
   }
 
   /// Elimina la obligación que se está editando.
@@ -817,7 +818,8 @@ class _AddObligationScreenState extends State<AddObligationScreen> {
 
     if (!mounted) return;
 
-    Navigator.pop(context);
+    // Informa a la pantalla anterior que la obligación fue eliminada.
+    Navigator.pop(context, true);
   }
 
   /// Muestra mensajes al usuario.

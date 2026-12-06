@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../data/models/debt_model.dart';
 import '../../../data/models/debt_payment_model.dart';
+import '../../../data/models/amortization_installment_model.dart';
 import '../data/services/debt_service.dart';
 import '../../../data/models/debt_payment_preview_model.dart';
 
@@ -18,6 +19,9 @@ class DebtProvider extends ChangeNotifier {
   /// Lista de pagos de la deuda seleccionada.
   List<DebtPaymentModel> _payments = [];
 
+  /// Calendario de amortización de la deuda consultada.
+  List<AmortizationInstallmentModel> _amortizationSchedule = [];
+
   /// Indica si se está realizando una operación.
   bool _isLoading = false;
 
@@ -29,6 +33,10 @@ class DebtProvider extends ChangeNotifier {
 
   /// Pagos disponibles para la interfaz.
   List<DebtPaymentModel> get payments => _payments;
+
+  /// Cuotas programadas disponibles para la interfaz.
+  List<AmortizationInstallmentModel> get amortizationSchedule =>
+      _amortizationSchedule;
 
   /// Indica si hay una operación en progreso.
   bool get isLoading => _isLoading;
@@ -151,6 +159,20 @@ class DebtProvider extends ChangeNotifier {
     }
   }
 
+  /// Carga el calendario persistido de una deuda.
+  Future<void> loadAmortizationSchedule(int idDeuda) async {
+    try {
+      _clearError();
+      _amortizationSchedule = await _debtService.getAmortizationSchedule(
+        idDeuda,
+      );
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+    }
+  }
+
   /// Calcula la distribución de un pago ordinario sin registrarlo.
   ///
   /// Delega los cálculos financieros a DebtService.
@@ -186,6 +208,9 @@ class DebtProvider extends ChangeNotifier {
 
       // Actualiza el historial de pagos.
       _payments = await _debtService.getPaymentsByDebt(payment.idDeuda);
+      _amortizationSchedule = await _debtService.getAmortizationSchedule(
+        payment.idDeuda,
+      );
 
       // Actualiza la deuda en la lista principal.
       await _refreshDebtInList(payment.idDeuda);
@@ -214,6 +239,9 @@ class DebtProvider extends ChangeNotifier {
 
       // Actualiza el historial de movimientos de la deuda.
       _payments = await _debtService.getPaymentsByDebt(payment.idDeuda);
+      _amortizationSchedule = await _debtService.getAmortizationSchedule(
+        payment.idDeuda,
+      );
 
       // Actualiza la deuda en la lista principal.
       await _refreshDebtInList(payment.idDeuda);

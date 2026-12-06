@@ -3,6 +3,12 @@ import 'package:flutter/material.dart';
 import '../data/models/obligation_model.dart';
 import '../data/services/obligation_service.dart';
 
+// Modelo que representa cada ciclo del flujo de caja proyectado.
+import '../data/models/projected_cycle_model.dart';
+
+// Servicio encargado de calcular los ciclos proyectados.
+import '../data/services/projected_cash_flow_service.dart';
+
 /// Provider encargado de administrar el estado
 /// del módulo Obligaciones.
 ///
@@ -11,6 +17,10 @@ import '../data/services/obligation_service.dart';
 class ObligationProvider extends ChangeNotifier {
   /// Servicio del módulo Obligaciones.
   final ObligationService _obligationService = ObligationService();
+
+  /// Servicio encargado de calcular el flujo de caja proyectado.
+  final ProjectedCashFlowService _projectedCashFlowService =
+      ProjectedCashFlowService();
 
   /// Lista de obligaciones del usuario.
   List<ObligationModel> _obligations = [];
@@ -21,6 +31,12 @@ class ObligationProvider extends ChangeNotifier {
   /// Mensaje de error para mostrar en pantalla.
   String _errorMessage = '';
 
+  /// Lista de ciclos del flujo de caja proyectado.
+  List<ProjectedCycleModel> _projectedCycles = [];
+
+  /// Indica si se están calculando los ciclos proyectados.
+  bool _isLoadingProjectedCycles = false;
+
   /// Lectura pública de las obligaciones.
   List<ObligationModel> get obligations => _obligations;
 
@@ -29,6 +45,12 @@ class ObligationProvider extends ChangeNotifier {
 
   /// Último mensaje de error.
   String get errorMessage => _errorMessage;
+
+  /// Consulta pública de los ciclos proyectados.
+  List<ProjectedCycleModel> get projectedCycles => _projectedCycles;
+
+  /// Estado de carga del flujo proyectado.
+  bool get isLoadingProjectedCycles => _isLoadingProjectedCycles;
 
   /// Registrar una nueva obligación.
   Future<bool> createObligation(ObligationModel obligation) async {
@@ -59,6 +81,28 @@ class ObligationProvider extends ChangeNotifier {
     _obligations = await _obligationService.getObligationsByUser(idUsuario);
 
     notifyListeners();
+  }
+
+  /// Consulta los ciclos del flujo de caja proyectado del usuario.
+  Future<void> loadProjectedCycles(int idUsuario) async {
+    // Activa el indicador de carga.
+    _isLoadingProjectedCycles = true;
+    _errorMessage = '';
+    notifyListeners();
+
+    try {
+      // Solicita al servicio los ciclos proyectados.
+      _projectedCycles = await _projectedCashFlowService.getProjectedCycles(
+        idUsuario: idUsuario,
+      );
+    } catch (e) {
+      // Conserva el mensaje si ocurre un error durante la consulta.
+      _errorMessage = e.toString();
+    } finally {
+      // Finaliza la carga y actualiza los widgets suscritos.
+      _isLoadingProjectedCycles = false;
+      notifyListeners();
+    }
   }
 
   /// Obtiene una obligación específica mediante su identificador.
@@ -150,25 +194,31 @@ class ObligationProvider extends ChangeNotifier {
     return total;
   }
 
-  /// Marca una obligación como pagada.
+  /// Marca una obligación como pagada y actualiza el estado del módulo.
   ///
-  /// El servicio genera el gasto asociado dentro
-  /// de una transacción y actualiza la obligación.
+  /// El servicio genera el gasto y actualiza la obligación
+  /// dentro de una transacción SQLite.
   Future<bool> markAsPaid(ObligationModel obligation) async {
     _isLoading = true;
     _errorMessage = '';
     notifyListeners();
 
     try {
+      // Registra el pago y genera el gasto asociado.
       await _obligationService.markAsPaid(obligation);
 
+      // Actualiza el listado de obligaciones.
       await loadObligations(obligation.idUsuario);
+
+      // Recalcula los ciclos después de retirar el compromiso pagado.
+      await loadProjectedCycles(obligation.idUsuario);
 
       _isLoading = false;
       notifyListeners();
 
       return true;
     } catch (e) {
+      // Conserva el error para informar a la interfaz.
       _errorMessage = e.toString();
       _isLoading = false;
       notifyListeners();

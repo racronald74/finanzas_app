@@ -25,76 +25,55 @@ class PeriodService {
   /// Repositorio de gastos.
   final ExpenseRepository _expenseRepository = ExpenseRepository();
 
-  /// Calcula el saldo acumulado antes del período actual.
+  /// Calcula el saldo acumulado antes del período consultado.
   ///
-  /// El saldo inicial del primer período es cero.
-  /// Para períodos posteriores se acumulan los ingresos y gastos
-  /// registrados en los períodos anteriores.
+  /// Incluye todos los ingresos fijos y adicionales recibidos,
+  /// así como todos los gastos registrados antes del período.
+  /// No utiliza la fecha de instalación como límite financiero.
   Future<double> calculateInitialBalance({
     required int idUsuario,
     required DateTime currentPeriodStart,
     required DateTime registrationDate,
   }) async {
-    /// Determina el primer período financiero a partir
-    /// de la fecha en que se registró el usuario.
-    final firstPeriodStart = PeriodUtils.startOfMonth(registrationDate);
+    // Obtiene todos los ingresos registrados del usuario.
+    final incomes = await _incomeRepository.getIncomesByUser(idUsuario);
 
-    // Si se consulta un período anterior al registro del usuario,
-    // no existe saldo financiero para ese período.
-    if (currentPeriodStart.isBefore(firstPeriodStart)) {
-      return 0;
-    }
+    // Obtiene todos los gastos registrados del usuario.
+    final expenses = await _expenseRepository.getExpensesByUser(idUsuario);
 
-    double accumulatedBalance = 0;
+    // Inicializa los acumuladores financieros.
+    double totalIncome = 0;
+    double totalExpenses = 0;
 
-    DateTime periodStart = firstPeriodStart;
+    // Suma los ingresos recibidos antes del período consultado.
+    for (final income in incomes) {
+      final incomeDate = DateTime.tryParse(income.fecha);
 
-    while (periodStart.isBefore(currentPeriodStart)) {
-      final periodEnd = PeriodUtils.startOfNextMonth(periodStart);
-
-      final fechaInicio = PeriodUtils.toDateString(periodStart);
-      final fechaFin = PeriodUtils.toDateString(periodEnd);
-
-      // Obtiene los ingresos fijos realmente recibidos en el período.
-      final periodFixedIncome = await _incomeRepository
-          .getFixedIncomeTotalByPeriod(idUsuario, fechaInicio, fechaFin);
-
-      // Obtiene los ingresos adicionales del período.
-      final incomes = await _incomeRepository.getIncomesByPeriod(
-        idUsuario,
-        fechaInicio,
-        fechaFin,
-      );
-
-      double additionalIncome = 0;
-
-      for (final income in incomes) {
-        if (income.tipo == 'ADICIONAL') {
-          additionalIncome += income.monto;
-        }
+      // Ignora fechas inválidas y movimientos del período actual o futuro.
+      if (incomeDate == null || !incomeDate.isBefore(currentPeriodStart)) {
+        continue;
       }
 
-      // Obtiene los gastos registrados en el período.
-      final expenses = await _expenseRepository.getExpensesByPeriod(
-        idUsuario,
-        fechaInicio,
-        fechaFin,
-      );
-
-      double totalExpenses = 0;
-
-      for (final expense in expenses) {
-        totalExpenses += expense.monto;
+      // Solo contabiliza ingresos fijos y adicionales.
+      if (income.tipo == 'FIJO' || income.tipo == 'ADICIONAL') {
+        totalIncome += income.monto;
       }
-
-      // Acumula únicamente el dinero realmente registrado.
-      accumulatedBalance +=
-          periodFixedIncome + additionalIncome - totalExpenses;
-
-      periodStart = periodEnd;
     }
 
-    return accumulatedBalance;
+    // Suma los gastos registrados antes del período consultado.
+    for (final expense in expenses) {
+      final expenseDate = DateTime.tryParse(expense.fecha);
+
+      // Ignora fechas inválidas y movimientos del período actual o futuro.
+      if (expenseDate == null || !expenseDate.isBefore(currentPeriodStart)) {
+        continue;
+      }
+
+      totalExpenses += expense.monto;
+    }
+
+    // Calcula el saldo acumulado sin duplicar movimientos.
+    return totalIncome - totalExpenses;
   }
 
   /// Calcula el saldo con el que terminó el período anterior.

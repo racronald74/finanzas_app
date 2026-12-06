@@ -504,7 +504,8 @@ class ObligationService {
       final expense = ExpenseModel(
         nombre: obligation.nombre,
         monto: obligation.monto,
-        fecha: obligation.fechaVencimiento,
+        // Registra el gasto con la fecha y hora reales del pago.
+        fecha: DateTime.now().toIso8601String(),
         descripcion: 'Gasto generado por obligación',
         idCategoria: obligation.idCategoria,
         idUsuario: obligation.idUsuario,
