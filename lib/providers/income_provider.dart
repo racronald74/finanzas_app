@@ -141,6 +141,17 @@ class IncomeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Limpia los ingresos almacenados en memoria.
+  void clearData() {
+    _incomes = [];
+    _fixedIncome = null;
+    _additionalIncomes = [];
+    _isLoading = false;
+    _errorMessage = null;
+
+    notifyListeners();
+  }
+
   /// Total de ingresos adicionales del usuario.
   double get totalIncome {
     double total = 0;

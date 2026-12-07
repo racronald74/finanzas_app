@@ -9,6 +9,42 @@ class CategoryService {
     return await _repository.insertCategory(category);
   }
 
+  // Solicita al repositorio actualizar una categoría personalizada.
+  Future<int> updateCategory({
+    required int idCategoria,
+    required String nombre,
+    required int idUsuario,
+  }) async {
+    return await _repository.updateCategory(
+      idCategoria: idCategoria,
+      nombre: nombre,
+      idUsuario: idUsuario,
+    );
+  }
+
+  // Solicita al repositorio eliminar una categoría personalizada.
+  // Puede lanzar StateError si existen registros asociados.
+  Future<int> deleteCategory({
+    required int idCategoria,
+    required int idUsuario,
+  }) async {
+    return await _repository.deleteCategory(
+      idCategoria: idCategoria,
+      idUsuario: idUsuario,
+    );
+  }
+
+  // Consulta si una categoría tiene registros asociados.
+  Future<bool> isCategoryInUse({
+    required int idCategoria,
+    required int idUsuario,
+  }) async {
+    return await _repository.isCategoryInUse(
+      idCategoria: idCategoria,
+      idUsuario: idUsuario,
+    );
+  }
+
   Future<List<CategoryModel>> getCategories() async {
     return await _repository.getCategories();
   }

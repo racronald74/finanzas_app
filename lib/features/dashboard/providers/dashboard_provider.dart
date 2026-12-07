@@ -31,6 +31,16 @@ class DashboardProvider extends ChangeNotifier {
 
   String? get errorMessage => _errorMessage;
 
+  /// Restablece la información del Dashboard después de eliminar
+  /// los datos locales del usuario.
+  void clearData() {
+    _summary = DashboardSummary.empty();
+    _isLoading = false;
+    _errorMessage = null;
+
+    notifyListeners();
+  }
+
   /// Consulta y consolida la información financiera del usuario.
   Future<void> loadDashboard({
     required int idUsuario,

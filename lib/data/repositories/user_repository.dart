@@ -51,6 +51,14 @@ class UserRepository {
     return createdUser;
   }
 
+  /// Elimina el perfil y todos sus datos locales asociados.
+  ///
+  /// La eliminación se delega a DatabaseHelper para mantener
+  /// las operaciones dentro de una única transacción SQLite.
+  Future<void> deleteUserData(int idUsuario) async {
+    await _databaseHelper.deleteUserData(idUsuario);
+  }
+
   Future<UserModel?> getUserByEmail(String email) async {
     final Database db = await _databaseHelper.database;
 

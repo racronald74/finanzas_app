@@ -295,4 +295,17 @@ class FixedIncomeProvider extends ChangeNotifier {
   Future<List<FixedIncomePaymentModel>> getPaymentsByReceipt(int idRecepcion) {
     return _repository.getPaymentsByReceipt(idRecepcion);
   }
+
+  /// Limpia la configuración y las recepciones de ingresos fijos.
+  void clearData() {
+    _activeConfig = null;
+    _receipts = [];
+    _pendingReceipts = [];
+    _partialReceipts = [];
+    _nextScheduledDate = null;
+    _isLoading = false;
+    _errorMessage = null;
+
+    notifyListeners();
+  }
 }

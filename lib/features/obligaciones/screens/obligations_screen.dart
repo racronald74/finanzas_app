@@ -14,6 +14,7 @@ import '../../../providers/expense_provider.dart';
 import '../../../providers/budget_provider.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../data/models/projected_cycle_model.dart';
+import '../../../shared/widgets/search_filter_field.dart';
 
 /// Pantalla principal del módulo Obligaciones.
 class ObligationsScreen extends StatefulWidget {
@@ -35,6 +36,9 @@ class ObligationsScreen extends StatefulWidget {
 class _ObligationsScreenState extends State<ObligationsScreen> {
   /// Filtro seleccionado actualmente.
   String _filtroSeleccionado = 'Todas';
+
+  /// Texto utilizado para buscar obligaciones.
+  String _searchQuery = '';
 
   /// Sección que se muestra actualmente en la pantalla.
   String _seccionSeleccionada = 'Obligaciones';
@@ -132,7 +136,7 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
 
     return Expanded(
       child: SizedBox(
-        height: 38,
+        height: 40,
         child: ElevatedButton(
           onPressed: () {
             setState(() {
@@ -140,13 +144,17 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
             });
           },
           style: ElevatedButton.styleFrom(
-            backgroundColor: selected
-                ? Theme.of(context).colorScheme.primary
-                : Colors.white,
-            foregroundColor: selected
+            // El filtro seleccionado utiliza un azul claro para reducir
+            // el peso visual y mantener una buena legibilidad.
+            backgroundColor: highContrast
                 ? Colors.white
-                : highContrast
+                : selected
+                ? const Color(0xFFDCEBFA)
+                : Colors.white,
+            foregroundColor: highContrast
                 ? Colors.black
+                : selected
+                ? const Color(0xFF174A7E)
                 : Colors.grey.shade700,
             elevation: 0,
             side: BorderSide(
@@ -158,9 +166,9 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
               width: highContrast ? 1.5 : 1,
             ),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(12),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
           ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -192,7 +200,7 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeInOut,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           boxShadow: selected && !highContrast
               ? [
                   BoxShadow(
@@ -204,7 +212,7 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
               : [],
         ),
         child: SizedBox(
-          height: 48,
+          height: 44,
           child: ElevatedButton(
             onPressed: () {
               // Actualiza la sección que se mostrará.
@@ -214,10 +222,10 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: selected
-                  ? Theme.of(context).colorScheme.primary
+                  ? const Color(0xFFB8D5F5)
                   : Colors.white,
               foregroundColor: selected
-                  ? Colors.white
+                  ? const Color(0xFF174A82)
                   : highContrast
                   ? Colors.black
                   : Colors.grey.shade700,
@@ -231,7 +239,7 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                 width: highContrast ? 1.5 : 1,
               ),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(14),
               ),
             ),
             child: Row(
@@ -261,7 +269,7 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
     );
   }
 
-  /// Construye la tarjeta superior de resumen.
+  /// Construye una tarjeta compacta para el resumen financiero.
   Widget _buildSummaryCard({
     required IconData icon,
     required Color iconColor,
@@ -274,70 +282,78 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
 
     return Expanded(
       child: Container(
-        constraints: const BoxConstraints(minHeight: 74),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        height: 100,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: highContrast ? Colors.black : const Color(0xFFD5E1ED),
+            color: highContrast ? Colors.black : const Color(0xFFDCE6F0),
             width: highContrast ? 1.5 : 1,
           ),
+          boxShadow: highContrast
+              ? []
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 7,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // Icono de la tarjeta.
+            // Icono del indicador financiero.
             Container(
-              width: 34,
-              height: 34,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
                 color: highContrast ? Colors.white : iconBackground,
-                shape: BoxShape.circle,
-                border: highContrast
-                    ? Border.all(color: Colors.black, width: 1)
-                    : null,
+                borderRadius: BorderRadius.circular(10),
+                border: highContrast ? Border.all(color: Colors.black) : null,
               ),
               child: Icon(
                 icon,
-                size: 20,
-                color: highContrast
-                    ? Theme.of(context).colorScheme.primary
-                    : iconColor,
+                size: 22,
+                color: highContrast ? Colors.black : iconColor,
               ),
             ),
 
             const SizedBox(width: 8),
 
-            // Contenido de la tarjeta.
-            Expanded(
+            // Título y valor del indicador.
+            Flexible(
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 12,
+                      height: 1.2,
                       color: highContrast ? Colors.black : Colors.black87,
                     ),
                   ),
 
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 5),
 
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      value,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: highContrast ? Colors.black : valueColor,
+                  SizedBox(
+                    width: double.infinity,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: highContrast ? Colors.black : valueColor,
+                        ),
                       ),
                     ),
                   ),
@@ -528,16 +544,22 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
 
     return Container(
       constraints: const BoxConstraints(minHeight: 70),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(6),
-        border: Border(
-          bottom: BorderSide(
-            color: highContrast ? Colors.black : const Color(0xFFE0E0E0),
-            width: highContrast ? 1.5 : 1,
-          ),
-        ),
+        borderRadius: BorderRadius.circular(14),
+        border: highContrast
+            ? Border.all(color: Colors.black, width: 1.5)
+            : null,
+        boxShadow: highContrast
+            ? []
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 7,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -619,7 +641,7 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
 
           // Monto y estado de la obligación.
           SizedBox(
-            width: 100,
+            width: 105,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -890,7 +912,35 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
 
     final bool highContrast = _isHighContrast(context);
 
-    final obligations = _filterObligations(obligationProvider.obligations);
+    // Aplica primero el filtro seleccionado.
+    final filteredObligations = _filterObligations(
+      obligationProvider.obligations,
+    );
+
+    // Aplica la búsqueda sobre las obligaciones filtradas.
+    final query = _searchQuery.trim().toLowerCase();
+
+    final obligations = query.isEmpty
+        ? filteredObligations
+        : filteredObligations.where((obligation) {
+            // Busca por nombre.
+            final nombre = obligation.nombre.toLowerCase();
+
+            // Busca por monto, admitiendo formatos con puntos y comas.
+            final montoBuscado = query.replaceAll(RegExp(r'[^0-9]'), '');
+
+            final monto = obligation.monto.toString();
+            final montoEntero = obligation.monto.toStringAsFixed(0);
+
+            final coincideNombre = nombre.contains(query);
+
+            final coincideMonto =
+                montoBuscado.isNotEmpty &&
+                (monto.contains(montoBuscado) ||
+                    montoEntero.contains(montoBuscado));
+
+            return coincideNombre || coincideMonto;
+          }).toList();
 
     return Scaffold(
       body: Column(
@@ -914,7 +964,18 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                     child: Column(
                       children: [
-                        // Resumen superior.
+                        // Selector entre las dos secciones principales.
+                        Row(
+                          children: [
+                            _buildSectionButton('Obligaciones'),
+                            const SizedBox(width: 8),
+                            _buildSectionButton('Flujo de caja'),
+                          ],
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        // Tarjetas principales del resumen financiero.
                         Row(
                           children: [
                             _buildSummaryCard(
@@ -930,8 +991,8 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                             const SizedBox(width: 10),
                             _buildSummaryCard(
                               icon: Icons.calendar_month_outlined,
-                              iconColor: const Color(0xFFFFB52E),
-                              iconBackground: const Color(0xFFFFEDC9),
+                              iconColor: const Color(0xFF16B86A),
+                              iconBackground: const Color(0xFFD7F3E5),
                               title: 'Disponible proyectado',
                               value: currentCycle == null
                                   ? 'No disponible'
@@ -947,21 +1008,10 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                           ],
                         ),
 
-                        const SizedBox(height: 16),
-
-                        // Selector entre las dos secciones principales.
-                        Row(
-                          children: [
-                            _buildSectionButton('Obligaciones'),
-                            const SizedBox(width: 8),
-                            _buildSectionButton('Flujo de caja'),
-                          ],
-                        ),
-
                         const SizedBox(height: 12),
 
-                        // Filtros de las obligaciones.
-                        if (_seccionSeleccionada == 'Obligaciones')
+                        // Filtros y búsqueda de obligaciones.
+                        if (_seccionSeleccionada == 'Obligaciones') ...[
                           Row(
                             children: [
                               _buildFilterButton('Todas'),
@@ -973,6 +1023,19 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                               _buildFilterButton('Pagadas'),
                             ],
                           ),
+
+                          const SizedBox(height: 12),
+
+                          // Buscador reutilizable.
+                          SearchFilterField(
+                            hintText: 'Buscar obligación por nombre o monto',
+                            onChanged: (value) {
+                              setState(() {
+                                _searchQuery = value;
+                              });
+                            },
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -986,6 +1049,36 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // Encabezado del listado de obligaciones.
+                          if (_seccionSeleccionada == 'Obligaciones') ...[
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: 8,
+                                bottom: 12,
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text(
+                                    'Lista de obligaciones',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.black87,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${obligations.length} obligaciones',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.black54,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           // Muestra el flujo de caja proyectado.
                           if (_seccionSeleccionada == 'Flujo de caja') ...[
                             if (obligationProvider.isLoadingProjectedCycles)
@@ -1049,7 +1142,9 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                                     ),
                                     const SizedBox(height: 14),
                                     Text(
-                                      'No tienes obligaciones registradas',
+                                      _searchQuery.trim().isNotEmpty
+                                          ? 'No se encontraron obligaciones con esa búsqueda'
+                                          : 'No tienes obligaciones registradas',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         fontSize: 15,
@@ -1077,9 +1172,13 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                               )
                             else
                               Column(
-                                children: obligations
-                                    .map(_buildObligationCard)
-                                    .toList(),
+                                children: obligations.map((obligation) {
+                                  // Separa visualmente cada tarjeta del listado.
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: _buildObligationCard(obligation),
+                                  );
+                                }).toList(),
                               ),
                           ],
                         ],

@@ -121,4 +121,21 @@ class BudgetProvider extends ChangeNotifier {
       totalSavings: totalSavings,
     );
   }
+
+  /// Restablece el resumen del presupuesto.
+  void clearData() {
+    _summary = const BudgetSummary(
+      initialBalance: 0,
+      fixedIncome: 0,
+      additionalIncome: 0,
+      totalIncome: 0,
+      totalExpenses: 0,
+      totalSavings: 0,
+      availableBudget: 0,
+      usedPercentage: 0,
+      availablePercentage: 0,
+    );
+
+    notifyListeners();
+  }
 }

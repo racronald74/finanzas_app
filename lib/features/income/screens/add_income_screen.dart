@@ -8,6 +8,8 @@ import '../../../data/services/category_service.dart';
 import '../../../providers/local_profile_provider.dart';
 import '../../../providers/income_provider.dart';
 
+import '../../../shared/widgets/category_management_sheet.dart';
+
 // Pantalla para agregar o editar un ingreso en la aplicación.
 class AddIncomeScreen extends StatefulWidget {
   final IncomeModel? initialIncome;
@@ -55,6 +57,7 @@ class _AddIncomeScreenState extends State<AddIncomeScreen> {
     super.dispose();
   }
 
+  // Carga las categorías y conserva la selección si todavía existe.
   Future<void> _loadCategories() async {
     final categorias = await _categoryService.getCategoriesByType('INGRESO');
 
@@ -62,7 +65,45 @@ class _AddIncomeScreenState extends State<AddIncomeScreen> {
 
     setState(() {
       _categorias = categorias;
+
+      // Comprueba que la categoría seleccionada siga disponible.
+      final existe = categorias.any(
+        (categoria) =>
+            categoria.idCategoria.toString() == _categoriaSeleccionada,
+      );
+
+      if (!existe) {
+        _categoriaSeleccionada = null;
+      }
     });
+  }
+
+  // Abre el administrador de categorías de ingresos.
+  Future<void> _openCategoryManagement() async {
+    // Obtiene el perfil local del usuario.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
+
+    final user = localProfileProvider.currentUser;
+
+    if (user == null || user.idUsuario == null) {
+      _showMessage('No fue posible obtener el perfil local');
+      return;
+    }
+
+    // Abre el administrador en una ventana inferior.
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      builder: (context) =>
+          CategoryManagementSheet(tipo: 'INGRESO', idUsuario: user.idUsuario!),
+    );
+
+    // Actualiza las categorías al regresar.
+    await _loadCategories();
   }
 
   @override
@@ -204,6 +245,16 @@ class _AddIncomeScreenState extends State<AddIncomeScreen> {
                   _categoriaSeleccionada = value;
                 });
               },
+            ),
+
+            // Permite administrar las categorías de ingresos.
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _openCategoryManagement,
+                icon: const Icon(Icons.settings_outlined),
+                label: const Text('Administrar categorías'),
+              ),
             ),
 
             const SizedBox(height: 16),

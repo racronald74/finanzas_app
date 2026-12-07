@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../data/repositories/category_repository.dart';
+// Servicio para consultar las categorías.
+import '../../../data/services/category_service.dart';
+
+// Componente para administrar categorías personalizadas.
+import '../../../shared/widgets/category_management_sheet.dart';
 import '../../../data/models/category_model.dart';
 import '../../../data/models/obligation_model.dart';
 import '../../../data/services/obligation_service.dart';
@@ -25,7 +29,8 @@ class _AddObligationScreenState extends State<AddObligationScreen> {
   final TextEditingController _nombreController = TextEditingController();
   final TextEditingController _montoController = TextEditingController();
 
-  final CategoryRepository _categoryRepository = CategoryRepository();
+  // Servicio encargado de gestionar las categorías.
+  final CategoryService _categoryService = CategoryService();
 
   bool _isSaving = false;
   bool _recordatorio = false;
@@ -86,15 +91,45 @@ class _AddObligationScreenState extends State<AddObligationScreen> {
 
   /// Obtiene las categorías destinadas a obligaciones.
   Future<void> _loadCategories() async {
-    final categories = await _categoryRepository.getCategoriesByType(
-      'OBLIGACION',
-    );
+    final categories = await _categoryService.getCategoriesByType('OBLIGACION');
 
     if (!mounted) return;
 
     setState(() {
       _categories = categories;
+
+      // Limpia la selección si la categoría ya no está disponible.
+      if (_selectedCategoryId != null &&
+          !categories.any(
+            (category) => category.idCategoria == _selectedCategoryId,
+          )) {
+        _selectedCategoryId = null;
+      }
     });
+  }
+
+  /// Abre la administración de categorías de obligaciones.
+  Future<void> _openCategoryManagement() async {
+    final usuario = context.read<LocalProfileProvider>().currentUser;
+
+    if (usuario == null || usuario.idUsuario == null) {
+      _showMessage('No se encontró el perfil local del usuario');
+      return;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => CategoryManagementSheet(
+        tipo: 'OBLIGACION',
+        idUsuario: usuario.idUsuario!,
+      ),
+    );
+
+    // Actualiza el selector al cerrar el administrador.
+    if (!mounted) return;
+    await _loadCategories();
   }
 
   @override
@@ -373,68 +408,91 @@ class _AddObligationScreenState extends State<AddObligationScreen> {
     );
   }
 
-  /// Campo para seleccionar una categoría.
+  /// Campo para seleccionar y administrar categorías.
   Widget _buildCategoryField() {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 58),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: _borderColor, width: _highContrast ? 1.5 : 1),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          value: _selectedCategoryId,
-          isExpanded: true,
-          dropdownColor: Colors.white,
-          icon: Icon(
-            Icons.keyboard_arrow_down,
-            color: _highContrast ? Colors.black : Colors.grey,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          constraints: const BoxConstraints(minHeight: 58),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(
+              color: _borderColor,
+              width: _highContrast ? 1.5 : 1,
+            ),
           ),
-          hint: Row(
-            children: [
-              Icon(
-                Icons.folder_outlined,
-                color: _highContrast ? Colors.black : Colors.grey.shade600,
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<int>(
+              value: _selectedCategoryId,
+              isExpanded: true,
+              dropdownColor: Colors.white,
+              icon: Icon(
+                Icons.keyboard_arrow_down,
+                color: _highContrast ? Colors.black : Colors.grey,
               ),
-              const SizedBox(width: 10),
-              Text(
-                'Seleccionar categoría',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: _highContrast ? Colors.black : Colors.grey,
-                ),
-              ),
-            ],
-          ),
-          items: _categories.map((category) {
-            return DropdownMenuItem<int>(
-              value: category.idCategoria,
-              child: Row(
+              hint: Row(
                 children: [
                   Icon(
                     Icons.folder_outlined,
                     color: _highContrast ? Colors.black : Colors.grey.shade600,
                   ),
                   const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      category.nombre,
-                      style: const TextStyle(fontSize: 12, color: Colors.black),
+                  Text(
+                    'Seleccionar categoría',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: _highContrast ? Colors.black : Colors.grey,
                     ),
                   ),
                 ],
               ),
-            );
-          }).toList(),
-          onChanged: (value) {
-            setState(() {
-              _selectedCategoryId = value;
-            });
-          },
+              items: _categories.map((category) {
+                return DropdownMenuItem<int>(
+                  value: category.idCategoria,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.folder_outlined,
+                        color: _highContrast
+                            ? Colors.black
+                            : Colors.grey.shade600,
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          category.nombre,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.black,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+              onChanged: (value) {
+                setState(() {
+                  _selectedCategoryId = value;
+                });
+              },
+            ),
+          ),
         ),
-      ),
+
+        // Permite administrar las categorías personalizadas.
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: _openCategoryManagement,
+            icon: const Icon(Icons.settings_outlined, size: 18),
+            label: const Text('Administrar categorías'),
+          ),
+        ),
+      ],
     );
   }
 

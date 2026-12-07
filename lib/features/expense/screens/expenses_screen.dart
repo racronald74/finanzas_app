@@ -12,6 +12,7 @@ import '../../../data/models/expense_model.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/themes/app_colors.dart';
 import '../../../shared/widgets/app_background.dart';
+import '../../../shared/widgets/search_filter_field.dart';
 
 /// Pantalla principal del módulo de gastos.
 ///
@@ -37,6 +38,9 @@ class ExpensesScreen extends StatefulWidget {
 class _ExpensesScreenState extends State<ExpensesScreen> {
   /// Filtro seleccionado actualmente.
   String _filtroSeleccionado = 'Todos';
+
+  // Texto utilizado para buscar gastos.
+  String _searchQuery = '';
 
   /// Detecta si está activo el tema de alto contraste.
   bool _isHighContrast(BuildContext context) {
@@ -222,6 +226,29 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         break;
     }
 
+    // Aplica la búsqueda sobre los gastos previamente filtrados.
+    if (_searchQuery.trim().isNotEmpty) {
+      final query = _searchQuery.trim().toLowerCase();
+
+      gastosFiltrados = gastosFiltrados.where((gasto) {
+        // Busca por nombre.
+        final nombre = gasto.nombre.toLowerCase();
+
+        // Busca por descripción.
+        final descripcion = gasto.descripcion.toLowerCase();
+
+        // Busca por monto, admitiendo punto o coma decimal.
+        final monto = gasto.monto.toString();
+        final montoEntero = gasto.monto.toStringAsFixed(0);
+        final montoBuscado = query.replaceAll(',', '.');
+
+        return nombre.contains(query) ||
+            descripcion.contains(query) ||
+            monto.contains(montoBuscado) ||
+            montoEntero.contains(query);
+      }).toList();
+    }
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: AppBackground(
@@ -268,7 +295,19 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       ],
                     ),
 
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 12),
+
+                    // Buscador reutilizable del módulo de gastos.
+                    SearchFilterField(
+                      hintText: 'Buscar gasto por nombre o monto',
+                      onChanged: (value) {
+                        setState(() {
+                          _searchQuery = value;
+                        });
+                      },
+                    ),
+
+                    const SizedBox(height: 12),
 
                     Text(
                       'Lista de gastos',

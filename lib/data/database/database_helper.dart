@@ -944,6 +944,154 @@ CHECK (
     return await db.transaction(action);
   }
 
+  /// Elimina todos los datos asociados a un usuario.
+  ///
+  /// La operación se ejecuta en una única transacción para garantizar
+  /// que, si ocurre un error, SQLite revierta todas las eliminaciones.
+  ///
+  /// Las categorías predeterminadas del sistema se conservan.
+  Future<void> deleteUserData(int idUsuario) async {
+    await transaction((txn) async {
+      // Elimina primero los abonos porque tienen restricciones RESTRICT
+      // sobre las recepciones y los ingresos asociados.
+      await txn.rawDelete(
+        '''
+        DELETE FROM ingreso_fijo_abono
+        WHERE id_recepcion IN (
+          SELECT r.id_recepcion
+          FROM ingreso_fijo_recepcion r
+          INNER JOIN ingreso_fijo_configuracion c
+            ON c.id_configuracion = r.id_configuracion
+          WHERE c.id_usuario = ?
+        )
+      ''',
+        [idUsuario],
+      );
+
+      // Elimina las recepciones y configuraciones de ingresos fijos.
+      await txn.delete(
+        'ingreso_fijo_recepcion',
+        where: '''
+          id_configuracion IN (
+            SELECT id_configuracion
+            FROM ingreso_fijo_configuracion
+            WHERE id_usuario = ?
+          )
+        ''',
+        whereArgs: [idUsuario],
+      );
+
+      await txn.delete(
+        'ingreso_fijo_configuracion',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
+
+      // Elimina las obligaciones antes de sus gastos y categorías.
+      await txn.delete(
+        'obligacion',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
+
+      // Elimina los presupuestos asociados al usuario.
+      await txn.delete(
+        'presupuesto',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
+
+      // Elimina los gastos antes de eliminar sus categorías.
+      await txn.delete(
+        'gasto',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
+
+      // Elimina los ingresos del usuario.
+      await txn.delete(
+        'ingreso',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
+
+      // Elimina el historial de ingresos fijos.
+      await txn.delete(
+        'ingreso_fijo_historico',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
+
+      // Elimina los registros dependientes de las metas.
+      await txn.rawDelete(
+        '''
+        DELETE FROM aporte
+        WHERE id_meta IN (
+          SELECT id_meta
+          FROM meta
+          WHERE id_usuario = ?
+        )
+      ''',
+        [idUsuario],
+      );
+
+      await txn.delete('meta', where: 'id_usuario = ?', whereArgs: [idUsuario]);
+
+      // Elimina los pagos y las cuotas antes de eliminar las deudas.
+      await txn.rawDelete(
+        '''
+        DELETE FROM pago
+        WHERE id_deuda IN (
+          SELECT id_deuda
+          FROM deuda
+          WHERE id_usuario = ?
+        )
+      ''',
+        [idUsuario],
+      );
+
+      await txn.rawDelete(
+        '''
+        DELETE FROM cuota_amortizacion
+        WHERE id_deuda IN (
+          SELECT id_deuda
+          FROM deuda
+          WHERE id_usuario = ?
+        )
+      ''',
+        [idUsuario],
+      );
+
+      await txn.delete(
+        'deuda',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
+
+      // Elimina las notificaciones almacenadas en SQLite.
+      await txn.delete(
+        'notificacion',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
+
+      // Elimina únicamente las categorías personalizadas del usuario.
+      // Las categorías del sistema tienen id_usuario IS NULL.
+      await txn.delete(
+        'categoria',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
+
+      // Finalmente, elimina el perfil.
+      await txn.delete(
+        'usuario',
+        where: 'id_usuario = ?',
+        whereArgs: [idUsuario],
+      );
+    });
+  }
+
   /// Reconstruye la tabla de abonos para proteger sus relaciones.
   Future<void> _migrateFixedIncomeAbonoDeleteRules(Database db) async {
     // Crea una tabla temporal con las nuevas restricciones.

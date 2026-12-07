@@ -13,10 +13,13 @@ import '../../features/perfil/screens/accessibility_screen.dart';
 /// Este componente será reutilizado desde todas
 /// las pantallas de la aplicación.
 class AppDrawer extends StatelessWidget {
-  // Callback para actualizar los Providers después de restaurar un backup.
+  // Callback para actualizar los datos después de restaurar un respaldo.
   final Future<void> Function()? onBackupRestored;
 
-  const AppDrawer({super.key, this.onBackupRestored});
+  // Callback para actualizar la aplicación después de eliminar los datos.
+  final Future<void> Function()? onUserDataDeleted;
+
+  const AppDrawer({super.key, this.onBackupRestored, this.onUserDataDeleted});
 
   @override
   Widget build(BuildContext context) {
@@ -101,8 +104,10 @@ class AppDrawer extends StatelessWidget {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) =>
-                              ProfileScreen(onBackupRestored: onBackupRestored),
+                          builder: (_) => ProfileScreen(
+                            onBackupRestored: onBackupRestored,
+                            onUserDataDeleted: onUserDataDeleted,
+                          ),
                         ),
                       );
                     },

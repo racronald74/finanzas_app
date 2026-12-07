@@ -96,6 +96,15 @@ class ExpenseProvider extends ChangeNotifier {
     await loadExpenses(idUsuario);
   }
 
+  /// Limpia los gastos almacenados en memoria.
+  void clearData() {
+    _expenses = [];
+    _isLoading = false;
+    _errorMessage = '';
+
+    notifyListeners();
+  }
+
   /// Total gastado durante el período actual.
   ///
   /// Los gastos históricos permanecen almacenados en SQLite,

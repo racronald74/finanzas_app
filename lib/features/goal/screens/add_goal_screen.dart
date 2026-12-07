@@ -10,6 +10,10 @@ import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/custom_text_field.dart';
 import '../../../shared/widgets/custom_button.dart';
 
+import '../../../data/models/category_model.dart';
+import '../../../data/services/category_service.dart';
+import '../../../shared/widgets/category_management_sheet.dart';
+
 /// Pantalla para registrar una nueva meta de ahorro.
 class AddGoalScreen extends StatefulWidget {
   const AddGoalScreen({super.key});
@@ -35,11 +39,67 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
   /// Categoría seleccionada.
   String _selectedCategory = 'Viajes';
 
+  // Servicio encargado de consultar las categorías.
+  final CategoryService _categoryService = CategoryService();
+
+  // Categorías almacenadas en SQLite.
+  List<CategoryModel> _categories = [];
+
+  // Indica si se están cargando las categorías.
+  bool _isLoadingCategories = true;
+
   /// Prioridad seleccionada.
   String _selectedPriority = 'Media';
 
   /// Indica si los recordatorios están activados.
   bool _reminderEnabled = false;
+
+  // Carga las categorías de tipo META desde SQLite.
+  Future<void> _loadCategories() async {
+    try {
+      final categories = await _categoryService.getCategoriesByType('META');
+
+      if (!mounted) return;
+
+      setState(() {
+        _categories = categories;
+
+        // Selecciona la primera categoría si Viajes no existe.
+        if (!_categories.any(
+          (category) => category.nombre == _selectedCategory,
+        )) {
+          _selectedCategory = _categories.isNotEmpty
+              ? _categories.first.nombre
+              : '';
+        }
+
+        _isLoadingCategories = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => _isLoadingCategories = false);
+      _showError('No fue posible cargar las categorías.');
+    }
+  }
+
+  // Abre el administrador de categorías y recarga la lista al cerrarlo.
+  Future<void> _openCategoryManagement() async {
+    final usuario = context.read<LocalProfileProvider>().currentUser;
+
+    if (usuario?.idUsuario == null) return;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) =>
+          CategoryManagementSheet(tipo: 'META', idUsuario: usuario!.idUsuario!),
+    );
+
+    if (!mounted) return;
+
+    await _loadCategories();
+  }
 
   /// Abre el selector de fecha.
   Future<void> _selectDeadline() async {
@@ -191,6 +251,9 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
         '${today.day.toString().padLeft(2, '0')}/'
         '${today.month.toString().padLeft(2, '0')}/'
         '${today.year}';
+
+    // Carga las categorías disponibles.
+    _loadCategories();
   }
 
   /// Valida los datos ingresados en el formulario.
@@ -287,7 +350,7 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
 
                     const SizedBox(height: 24),
 
-                    /// Categoría.
+                    // Categorías de la meta.
                     const Text(
                       'Categoría',
                       style: TextStyle(
@@ -298,81 +361,35 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
 
                     const SizedBox(height: 8),
 
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        _CategoryChip(
-                          icon: Icons.beach_access,
-                          label: 'Viajes',
-                          selected: _selectedCategory == 'Viajes',
-                          onTap: () {
-                            setState(() {
-                              _selectedCategory = 'Viajes';
-                            });
-                          },
-                        ),
-                        _CategoryChip(
-                          icon: Icons.home,
-                          label: 'Vivienda',
-                          selected: _selectedCategory == 'Vivienda',
-                          onTap: () {
-                            setState(() {
-                              _selectedCategory = 'Vivienda';
-                            });
-                          },
-                        ),
-                        _CategoryChip(
-                          icon: Icons.directions_car,
-                          label: 'Vehículo',
-                          selected: _selectedCategory == 'Vehículo',
-                          onTap: () {
-                            setState(() {
-                              _selectedCategory = 'Vehículo';
-                            });
-                          },
-                        ),
-                        _CategoryChip(
-                          icon: Icons.school,
-                          label: 'Educación',
-                          selected: _selectedCategory == 'Educación',
-                          onTap: () {
-                            setState(() {
-                              _selectedCategory = 'Educación';
-                            });
-                          },
-                        ),
-                        _CategoryChip(
-                          icon: Icons.laptop_mac,
-                          label: 'Tecnología',
-                          selected: _selectedCategory == 'Tecnología',
-                          onTap: () {
-                            setState(() {
-                              _selectedCategory = 'Tecnología';
-                            });
-                          },
-                        ),
-                        _CategoryChip(
-                          icon: Icons.favorite,
-                          label: 'Salud',
-                          selected: _selectedCategory == 'Salud',
-                          onTap: () {
-                            setState(() {
-                              _selectedCategory = 'Salud';
-                            });
-                          },
-                        ),
-                        _CategoryChip(
-                          icon: Icons.more_horiz,
-                          label: 'Otra',
-                          selected: _selectedCategory == 'Otra',
-                          onTap: () {
-                            setState(() {
-                              _selectedCategory = 'Otra';
-                            });
-                          },
-                        ),
-                      ],
+                    if (_isLoadingCategories)
+                      const Center(child: CircularProgressIndicator())
+                    else if (_categories.isEmpty)
+                      const Text('No hay categorías disponibles.')
+                    else
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: _categories.map((category) {
+                          return _CategoryChip(
+                            icon: Icons.label_outline,
+                            label: category.nombre,
+                            selected: _selectedCategory == category.nombre,
+                            onTap: () {
+                              setState(() {
+                                _selectedCategory = category.nombre;
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: _openCategoryManagement,
+                        icon: const Icon(Icons.settings_outlined),
+                        label: const Text('Administrar categorías'),
+                      ),
                     ),
 
                     const SizedBox(height: 24),

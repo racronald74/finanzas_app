@@ -57,6 +57,16 @@ class NotificationProvider extends ChangeNotifier {
   /// Cantidad de notificaciones pendientes de lectura.
   int get unreadCount => unreadNotifications.length;
 
+  /// Limpia las notificaciones y preferencias almacenadas en memoria.
+  void clearData() {
+    _notificationSettings = null;
+    _notifications = [];
+    _isLoading = false;
+    _errorMessage = '';
+
+    notifyListeners();
+  }
+
   /// Carga las preferencias de notificaciones del usuario.
   Future<void> loadNotificationSettings(int idUsuario) async {
     _errorMessage = '';

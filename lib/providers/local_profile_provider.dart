@@ -159,6 +159,48 @@ class LocalProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Elimina todos los datos locales del usuario y crea un perfil nuevo.
+  Future<bool> deleteCurrentUserData() async {
+    final idUsuario = _currentUser?.idUsuario;
+
+    if (idUsuario == null || _isLoading) return false;
+
+    _isLoading = true;
+    _message = null;
+    notifyListeners();
+
+    try {
+      // Cancela las notificaciones programadas en el dispositivo.
+      await _notificationService.cancelAllNotifications();
+
+      // Elimina el perfil y todos sus datos de SQLite.
+      await _userRepository.deleteUserData(idUsuario);
+
+      // Crea un perfil local vacío para continuar utilizando la aplicación.
+      _currentUser = await _userRepository.getOrCreateLocalUser();
+
+      // Sincroniza los recordatorios del nuevo perfil.
+      await _reminderSyncService.sincronizarRecordatorios(
+        _currentUser!.idUsuario!,
+      );
+
+      _isInitialized = true;
+      _message = 'Todos los datos locales fueron eliminados correctamente.';
+
+      return true;
+    } catch (e) {
+      // Permite volver a inicializar el perfil si ocurrió un error.
+      _currentUser = null;
+      _isInitialized = false;
+      _message = 'No fue posible eliminar los datos locales: $e';
+
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   /// Limpia el mensaje de estado.
   void clearMessage() {
     _message = null;

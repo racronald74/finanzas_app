@@ -244,6 +244,44 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
+  /// Limpia los datos en memoria después de eliminar el perfil anterior.
+  Future<void> _handleUserDataDeleted() async {
+    if (!mounted) return;
+
+    // Restablece los datos de todos los providers financieros.
+    context.read<ExpenseProvider>().clearData();
+    context.read<IncomeProvider>().clearData();
+    context.read<BudgetProvider>().clearData();
+    context.read<FixedIncomeProvider>().clearData();
+    context.read<GoalProvider>().clearData();
+    context.read<ObligationProvider>().clearData();
+    context.read<DebtProvider>().clearData();
+
+    // Limpia el Dashboard y las notificaciones anteriores.
+    context.read<DashboardProvider>().clearData();
+    context.read<NotificationProvider>().clearData();
+
+    // Restablece la navegación y reconstruye las pantallas secundarias.
+    setState(() {
+      _selectedIndex = 0;
+
+      _showObligations = false;
+      _showDebts = false;
+      _showReports = false;
+      _showNotifications = false;
+      _showNotificationSettings = false;
+
+      _previousIndex = null;
+      _previousMoreScreen = null;
+
+      _obligationsKey = UniqueKey();
+      _debtsKey = UniqueKey();
+    });
+
+    // Carga el Dashboard utilizando el nuevo perfil local.
+    await _refreshDashboard();
+  }
+
   int _selectedIndex = 0;
 
   /// Indica si dentro de la sección Más
@@ -353,7 +391,10 @@ class _MainScreenState extends State<MainScreen> {
       resizeToAvoidBottomInset: false,
 
       // Conecta la recarga de datos después de restaurar una copia de seguridad.
-      drawer: AppDrawer(onBackupRestored: _refreshIncomes),
+      drawer: AppDrawer(
+        onBackupRestored: _refreshIncomes,
+        onUserDataDeleted: _handleUserDataDeleted,
+      ),
       body: IndexedStack(
         index: _selectedIndex,
         children: [

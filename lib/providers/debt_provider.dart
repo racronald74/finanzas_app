@@ -273,4 +273,15 @@ class DebtProvider extends ChangeNotifier {
   void _clearError() {
     _errorMessage = null;
   }
+
+  /// Limpia las deudas, pagos y cuotas almacenados en memoria.
+  void clearData() {
+    _debts = [];
+    _payments = [];
+    _amortizationSchedule = [];
+    _isLoading = false;
+    _errorMessage = null;
+
+    notifyListeners();
+  }
 }

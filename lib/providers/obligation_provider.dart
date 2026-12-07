@@ -226,4 +226,15 @@ class ObligationProvider extends ChangeNotifier {
       return false;
     }
   }
+
+  /// Limpia las obligaciones y los ciclos proyectados.
+  void clearData() {
+    _obligations = [];
+    _projectedCycles = [];
+    _isLoading = false;
+    _isLoadingProjectedCycles = false;
+    _errorMessage = '';
+
+    notifyListeners();
+  }
 }

@@ -10,7 +10,14 @@ class ProfileScreen extends StatefulWidget {
   // Callback para actualizar los Providers después de restaurar un backup.
   final Future<void> Function()? onBackupRestored;
 
-  const ProfileScreen({super.key, this.onBackupRestored});
+  // Callback para actualizar la aplicación después de eliminar los datos.
+  final Future<void> Function()? onUserDataDeleted;
+
+  const ProfileScreen({
+    super.key,
+    this.onBackupRestored,
+    this.onUserDataDeleted,
+  });
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -28,6 +35,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // Controla el estado de la selección del respaldo.
   bool _isImportingBackup = false;
+
+  // Controla el estado de la eliminación de datos.
+  bool _isDeletingData = false;
 
   /// Solicita una contraseña y genera la copia de seguridad.
   Future<void> _exportBackup(int idUsuario) async {
@@ -229,6 +239,114 @@ class _ProfileScreenState extends State<ProfileScreen> {
         backgroundColor: success ? Colors.green : Colors.red,
       ),
     );
+  }
+
+  /// Solicita confirmación y elimina todos los datos locales del usuario.
+  Future<void> _deleteUserData() async {
+    // Solicita confirmación antes de ejecutar la eliminación.
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return AlertDialog(
+          icon: const Icon(
+            Icons.warning_amber_rounded,
+            color: Colors.red,
+            size: 48,
+          ),
+          title: const Text('Eliminar todos los datos'),
+          content: const Text(
+            'Esta acción eliminará permanentemente tus datos financieros '
+            'almacenados en este dispositivo, incluyendo ingresos, gastos, '
+            'presupuestos, metas, deudas y obligaciones.\n\n'
+            'No podrás recuperar esta información desde la aplicación, '
+            'salvo que tengas una copia de seguridad.\n\n'
+            'Las copias de seguridad exportadas no serán eliminadas.\n\n'
+            '¿Estás seguro de que deseas continuar?',
+            textAlign: TextAlign.center,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Eliminar datos'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted || confirmed != true) return;
+
+    setState(() {
+      _isDeletingData = true;
+    });
+
+    // Conserva el ScaffoldMessenger para informar el resultado.
+    final messenger = ScaffoldMessenger.of(context);
+
+    try {
+      // Ejecuta la eliminación desde el proveedor del perfil local.
+      final provider = context.read<LocalProfileProvider>();
+      final success = await provider.deleteCurrentUserData();
+
+      if (!mounted) return;
+
+      if (!success) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              provider.message ?? 'No fue posible eliminar los datos.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      // Actualiza los Providers y las pantallas de la aplicación.
+      try {
+        await widget.onUserDataDeleted?.call();
+      } catch (e) {
+        // La eliminación ya se completó; registra el error de actualización.
+        debugPrint('Error al actualizar la aplicación: $e');
+      }
+
+      if (!mounted) return;
+
+      // Cierra la pantalla de perfil.
+      Navigator.pop(context);
+
+      // Informa que la eliminación terminó correctamente.
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Todos los datos locales fueron eliminados.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Error al eliminar los datos: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isDeletingData = false;
+        });
+      }
+    }
   }
 
   @override
@@ -478,6 +596,58 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _isImportingBackup
                         ? 'Leyendo respaldo...'
                         : 'Seleccionar copia para restaurar',
+                  ),
+                ),
+              ),
+
+              // Sección para eliminar los datos locales.
+              const SizedBox(height: 30),
+
+              Text(
+                'Eliminar datos locales',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.red,
+                ),
+              ),
+
+              const SizedBox(height: 8),
+
+              Text(
+                'Elimina permanentemente toda tu información financiera '
+                'almacenada en este dispositivo.',
+                style: TextStyle(color: textColor),
+              ),
+
+              const SizedBox(height: 12),
+
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed:
+                      _isDeletingData ||
+                          localProfileProvider.isLoading ||
+                          _isExportingBackup ||
+                          _isImportingBackup
+                      ? null
+                      : _deleteUserData,
+                  icon: _isDeletingData
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.delete_forever_outlined),
+                  label: Text(
+                    _isDeletingData
+                        ? 'Eliminando datos...'
+                        : 'Eliminar todos los datos',
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    side: const BorderSide(color: Colors.red),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                 ),
               ),

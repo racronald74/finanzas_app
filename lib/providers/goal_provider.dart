@@ -230,4 +230,13 @@ class GoalProvider extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Limpia las metas almacenadas en memoria.
+  void clearData() {
+    _goals = [];
+    _isLoading = false;
+    _errorMessage = null;
+
+    notifyListeners();
+  }
 }

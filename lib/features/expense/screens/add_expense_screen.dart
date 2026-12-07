@@ -7,6 +7,10 @@ import '../../../providers/expense_provider.dart';
 import '../../../data/models/expense_model.dart';
 import 'package:intl/intl.dart';
 
+import '../../../data/models/category_model.dart';
+import '../../../data/services/category_service.dart';
+import '../../../shared/widgets/category_management_sheet.dart';
+
 /// Pantalla para registrar o editar un gasto.
 class AddExpenseScreen extends StatefulWidget {
   /// Gasto que será editado.
@@ -37,16 +41,14 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   /// Categoría seleccionada.
   int? _categoriaSeleccionada;
 
-  /// Categorías disponibles.
-  final Map<int, String> _categorias = {
-    1: 'Mercado',
-    2: 'Transporte',
-    3: 'Alimentación',
-    4: 'Salud',
-    5: 'Educación',
-    6: 'Entretenimiento',
-    7: 'Otros',
-  };
+  // Servicio encargado de consultar y administrar las categorías.
+  final CategoryService _categoryService = CategoryService();
+
+  // Lista de categorías obtenidas desde SQLite.
+  List<CategoryModel> _categorias = [];
+
+  // Estado de carga de las categorías.
+  bool _isLoadingCategories = true;
 
   /// Detecta si está activo el tema de alto contraste.
   bool _isHighContrast(BuildContext context) {
@@ -104,6 +106,62 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       labelStyle: TextStyle(color: highContrast ? Colors.black : null),
       hintStyle: TextStyle(color: highContrast ? Colors.black54 : null),
     );
+  }
+
+  // Consulta las categorías de gastos almacenadas en SQLite.
+  Future<void> _loadCategories() async {
+    try {
+      final categories = await _categoryService.getCategoriesByType('GASTO');
+
+      if (!mounted) return;
+
+      setState(() {
+        _categorias = categories;
+
+        // Conserva la categoría seleccionada si todavía existe.
+        if (_categoriaSeleccionada != null &&
+            !_categorias.any(
+              (category) => category.idCategoria == _categoriaSeleccionada,
+            )) {
+          _categoriaSeleccionada = null;
+        }
+
+        _isLoadingCategories = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoadingCategories = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No fue posible cargar las categorías.')),
+      );
+    }
+  }
+
+  // Abre el administrador de categorías y actualiza el selector al cerrarlo.
+  Future<void> _openCategoryManagement() async {
+    final usuario = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    ).currentUser;
+
+    if (usuario?.idUsuario == null) return;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => CategoryManagementSheet(
+        tipo: 'GASTO',
+        idUsuario: usuario!.idUsuario!,
+      ),
+    );
+
+    if (!mounted) return;
+
+    await _loadCategories();
   }
 
   /// Guarda un nuevo gasto o actualiza uno existente.
@@ -283,6 +341,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               // Selector de categoría.
               Text('Categoría', style: TextStyle(color: textColor)),
               const SizedBox(height: 8),
+
               DropdownButtonFormField<int>(
                 initialValue: _categoriaSeleccionada,
                 isExpanded: true,
@@ -293,23 +352,27 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   highContrast: highContrast,
                 ),
                 hint: Text(
-                  'Seleccione una categoría',
+                  _isLoadingCategories
+                      ? 'Cargando categorías...'
+                      : 'Seleccione una categoría',
                   style: TextStyle(color: highContrast ? Colors.black54 : null),
                 ),
-                items: _categorias.entries.map((categoria) {
+                items: _categorias.map((categoria) {
                   return DropdownMenuItem<int>(
-                    value: categoria.key,
+                    value: categoria.idCategoria,
                     child: Text(
-                      categoria.value,
+                      categoria.nombre,
                       style: TextStyle(color: textColor),
                     ),
                   );
                 }).toList(),
-                onChanged: (value) {
-                  setState(() {
-                    _categoriaSeleccionada = value;
-                  });
-                },
+                onChanged: _isLoadingCategories
+                    ? null
+                    : (value) {
+                        setState(() {
+                          _categoriaSeleccionada = value;
+                        });
+                      },
                 validator: (value) {
                   if (value == null) {
                     return 'Seleccione una categoría';
@@ -317,6 +380,18 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
                   return null;
                 },
+              ),
+
+              const SizedBox(height: 8),
+
+              // Permite administrar las categorías personalizadas.
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _openCategoryManagement,
+                  icon: const Icon(Icons.settings_outlined),
+                  label: const Text('Administrar categorías'),
+                ),
               ),
 
               const SizedBox(height: 16),
@@ -448,15 +523,14 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     // Si existe un gasto significa que estamos editando.
     if (widget.expense != null) {
       _nombreController.text = widget.expense!.nombre;
-
       _montoController.text = _formatAmount(widget.expense!.monto);
-
       _descripcionController.text = widget.expense!.descripcion;
-
       _fechaSeleccionada = DateTime.parse(widget.expense!.fecha);
-
       _categoriaSeleccionada = widget.expense!.idCategoria;
     }
+
+    // Carga las categorías almacenadas en SQLite.
+    _loadCategories();
   }
 
   @override
