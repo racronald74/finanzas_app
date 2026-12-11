@@ -17,6 +17,9 @@ class ReportProvider extends ChangeNotifier {
   // Mensaje de error.
   String? _errorMessage;
 
+  // Identificador para controlar las consultas simultáneas.
+  int _requestId = 0;
+
   ReportModel? get report => _report;
 
   bool get isLoading => _isLoading;
@@ -30,34 +33,55 @@ class ReportProvider extends ChangeNotifier {
     required DateTime fechaFin,
     required double ingresoFijoActual,
   }) async {
-    // Activa el estado de carga y limpia errores anteriores.
+    // Identifica esta solicitud para evitar resultados desactualizados.
+    final currentRequestId = ++_requestId;
+
+    // Activa la carga sin eliminar el reporte anterior.
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
       // Solicita los cálculos al servicio.
-      _report = await _reportService.generateReport(
+      final newReport = await _reportService.generateReport(
         idUsuario: idUsuario,
         fechaInicio: fechaInicio,
         fechaFin: fechaFin,
         ingresoFijoActual: ingresoFijoActual,
       );
+
+      // Solo actualiza el reporte si sigue siendo la última solicitud.
+      if (currentRequestId == _requestId) {
+        _report = newReport;
+      }
     } catch (e) {
-      // Guarda el error para mostrarlo en la interfaz.
-      _errorMessage = 'No fue posible generar el reporte: $e';
-      _report = null;
+      // Solo registra errores de la solicitud más reciente.
+      if (currentRequestId == _requestId) {
+        _errorMessage = 'No fue posible generar el reporte: $e';
+      }
     } finally {
-      // Finaliza la carga y actualiza la interfaz.
-      _isLoading = false;
-      notifyListeners();
+      // Solo la última solicitud puede finalizar el estado de carga.
+      if (currentRequestId == _requestId) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Limpia el reporte y los mensajes de error.
   void clearReport() {
+    // Evita notificar si el estado ya está completamente limpio.
+    if (_report == null && _errorMessage == null && !_isLoading) {
+      return;
+    }
+
+    // Invalida cualquier consulta que todavía esté ejecutándose.
+    _requestId++;
+
     _report = null;
     _errorMessage = null;
+    _isLoading = false;
+
     notifyListeners();
   }
 }

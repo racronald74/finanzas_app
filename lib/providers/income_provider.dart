@@ -29,7 +29,8 @@ class IncomeProvider extends ChangeNotifier {
     try {
       await _incomeService.createIncome(income);
 
-      await loadIncomeData(income.idUsuario);
+      // Actualiza los datos sin emitir notificaciones intermedias.
+      await _fetchIncomeData(income.idUsuario);
 
       return true;
     } catch (error) {
@@ -49,7 +50,8 @@ class IncomeProvider extends ChangeNotifier {
 
     try {
       await _incomeService.updateIncome(income);
-      await loadIncomeData(income.idUsuario);
+      // Actualiza los datos sin emitir notificaciones intermedias.
+      await _fetchIncomeData(income.idUsuario);
       return true;
     } catch (error) {
       _errorMessage = error.toString();
@@ -72,7 +74,8 @@ class IncomeProvider extends ChangeNotifier {
         idIngreso: income.idIngreso!,
         idUsuario: income.idUsuario,
       );
-      await loadIncomeData(income.idUsuario);
+      // Actualiza los datos sin emitir notificaciones intermedias.
+      await _fetchIncomeData(income.idUsuario);
       return true;
     } catch (error) {
       _errorMessage = error.toString();
@@ -126,19 +129,28 @@ class IncomeProvider extends ChangeNotifier {
 
   List<IncomeModel> get additionalIncomes => _additionalIncomes;
 
-  /// Cargar información de ingresos
-  Future<void> loadIncomeData(int idUsuario) async {
-    _isLoading = true;
-
-    notifyListeners();
-
+  /// Consulta los ingresos fijos y adicionales sin notificar cambios.
+  /// Se utiliza internamente durante las operaciones del provider.
+  Future<void> _fetchIncomeData(int idUsuario) async {
+    // Consulta la información directamente desde el servicio.
     _fixedIncome = await _incomeService.getFixedIncome(idUsuario);
 
     _additionalIncomes = await _incomeService.getAdditionalIncomes(idUsuario);
+  }
 
-    _isLoading = false;
-
+  /// Carga la información de ingresos de un usuario.
+  Future<void> loadIncomeData(int idUsuario) async {
+    _isLoading = true;
     notifyListeners();
+
+    try {
+      // Consulta los ingresos fijos y adicionales.
+      await _fetchIncomeData(idUsuario);
+    } finally {
+      // Finaliza la carga y notifica una sola vez.
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
   /// Limpia los ingresos almacenados en memoria.

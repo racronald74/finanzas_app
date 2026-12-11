@@ -14,6 +14,14 @@ import 'create_debt_screen.dart';
 import 'debt_detail_screen.dart';
 import 'register_debt_payment_screen.dart';
 
+// Providers necesarios para actualizar el resumen financiero.
+import '../../../features/dashboard/providers/dashboard_provider.dart';
+import '../../../providers/income_provider.dart';
+import '../../../providers/expense_provider.dart';
+import '../../../providers/budget_provider.dart';
+import '../../../providers/goal_provider.dart';
+import '../../../providers/obligation_provider.dart';
+
 /// Pantalla principal del módulo Deudas.
 class DebtsScreen extends StatefulWidget {
   final VoidCallback? onAvatarPressed;
@@ -73,6 +81,48 @@ class _DebtsScreenState extends State<DebtsScreen> {
 
     // Carga únicamente las deudas del perfil actual.
     await debtProvider.loadDebts(user.idUsuario!);
+  }
+
+  /// Actualiza el resumen financiero del Dashboard.
+  Future<void> _refreshDashboard() async {
+    // Obtiene los proveedores antes de iniciar operaciones asíncronas.
+    final localProfileProvider = context.read<LocalProfileProvider>();
+    final dashboardProvider = context.read<DashboardProvider>();
+    final incomeProvider = context.read<IncomeProvider>();
+    final expenseProvider = context.read<ExpenseProvider>();
+    final budgetProvider = context.read<BudgetProvider>();
+    final goalProvider = context.read<GoalProvider>();
+    final obligationProvider = context.read<ObligationProvider>();
+    final debtProvider = context.read<DebtProvider>();
+
+    // Obtiene el perfil del usuario actual.
+    final usuario = localProfileProvider.currentUser;
+
+    if (usuario == null || usuario.idUsuario == null) return;
+
+    final now = DateTime.now();
+
+    // Consulta los ingresos fijos del período actual.
+    final fixedIncome = await incomeProvider.getFixedIncomeTotalByPeriod(
+      usuario.idUsuario!,
+      DateTime(now.year, now.month, 1).toIso8601String(),
+      DateTime(now.year, now.month + 1, 1).toIso8601String(),
+    );
+
+    if (!mounted) return;
+
+    // Actualiza el resumen financiero del Dashboard.
+    await dashboardProvider.loadDashboard(
+      idUsuario: usuario.idUsuario!,
+      registrationDate: DateTime.parse(usuario.fechaRegistro),
+      fixedIncome: fixedIncome,
+      budgetProvider: budgetProvider,
+      incomeProvider: incomeProvider,
+      expenseProvider: expenseProvider,
+      goalProvider: goalProvider,
+      obligationProvider: obligationProvider,
+      debtProvider: debtProvider,
+    );
   }
 
   /// Calcula la fecha de vencimiento sumando el plazo a la fecha inicial.
@@ -254,12 +304,18 @@ class _DebtsScreenState extends State<DebtsScreen> {
                       width: double.infinity,
                       height: 48,
                       child: ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.of(context).push(
+                        onPressed: () async {
+                          final result = await Navigator.of(context).push<bool>(
                             MaterialPageRoute(
                               builder: (_) => const CreateDebtScreen(),
                             ),
                           );
+
+                          // Actualiza el Dashboard si se registró una deuda.
+                          if (result == true && mounted) {
+                            await _loadDebts();
+                            await _refreshDashboard();
+                          }
                         },
                         icon: const Icon(Icons.add),
                         label: const Text(
@@ -352,10 +408,16 @@ class _DebtsScreenState extends State<DebtsScreen> {
             debt: debt,
 
             // Abre el detalle de la deuda seleccionada.
-            onDetail: () {
-              Navigator.of(context).push(
+            onDetail: () async {
+              final result = await Navigator.of(context).push<bool>(
                 MaterialPageRoute(builder: (_) => DebtDetailScreen(debt: debt)),
               );
+
+              // Actualiza la información si hubo cambios en la deuda.
+              if (result == true && mounted) {
+                await _loadDebts();
+                await _refreshDashboard();
+              }
             },
 
             // Abre el formulario para registrar un pago.
@@ -366,9 +428,10 @@ class _DebtsScreenState extends State<DebtsScreen> {
                 ),
               );
 
-              // Actualiza el listado después del pago.
+              // Actualiza las deudas y el resumen después del pago.
               if (registered == true && mounted) {
                 await _loadDebts();
+                await _refreshDashboard();
               }
             },
           ),

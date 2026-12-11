@@ -6,6 +6,22 @@ import 'package:finanzas_app/data/services/debt_service.dart';
 import 'package:finanzas_app/data/models/debt_model.dart';
 import 'package:finanzas_app/data/models/debt_payment_model.dart';
 import 'package:finanzas_app/data/services/debt_amortization_service.dart';
+import 'package:finanzas_app/data/services/notification_service.dart';
+
+/// Simula las operaciones de notificación para las pruebas automatizadas.
+class FakeNotificationService extends NotificationService {
+  @override
+  Future<int> eliminarNotificacionesPorEvento({
+    required int idUsuario,
+    required String tipo,
+    required int idEventoOrigen,
+  }) async {
+    return 0;
+  }
+
+  @override
+  Future<void> cancelarRecordatorioDeuda(int idDeuda) async {}
+}
 
 void main() {
   // Inicializa SQLite para ejecutarse en el entorno de pruebas.
@@ -738,5 +754,203 @@ void main() {
       // Verificar que el segundo período utilizó el capital reducido.
       expect(updatedDebt!.interesesPendientes, expectedPendingInterest);
     });
+
+    test(
+      'debe generar el calendario completo al registrar una deuda',
+      () async {
+        // Arrange: registra una deuda con plazo de 12 meses.
+        final service = DebtService();
+        final debtId = await createTestDebt(service);
+
+        // Act: consulta el calendario generado.
+        final schedule = await service.getAmortizationSchedule(debtId);
+
+        // Assert: verifica la cantidad de cuotas.
+        expect(schedule, hasLength(12));
+
+        // Verifica las fechas de las primeras cuotas.
+        expect(schedule.first.fechaVencimiento, '2026-12-02');
+        expect(schedule[1].fechaVencimiento, '2027-01-02');
+
+        // Verifica que los valores financieros sean positivos.
+        for (final installment in schedule) {
+          expect(installment.valorCuota, greaterThan(0));
+          expect(installment.interesProgramado, greaterThanOrEqualTo(0));
+          expect(installment.abonoCapitalProgramado, greaterThan(0));
+        }
+
+        // El calendario debe finalizar con el capital completamente amortizado.
+        expect(schedule.last.saldoCapitalFinal, 0);
+      },
+    );
+
+    test(
+      'debe actualizar una cuota cuando se registra un pago parcial',
+      () async {
+        // Arrange: registra una deuda y consulta su calendario.
+        final service = DebtService();
+        final debtId = await createTestDebt(service);
+
+        // Act: registra un pago parcial.
+        await service.registerPayment(
+          createTestPayment(debtId: debtId, amount: 5000, date: '2026-12-02'),
+        );
+
+        // Consulta nuevamente el calendario.
+        final schedule = await service.getAmortizationSchedule(debtId);
+
+        // Assert: verifica que la primera cuota conserve un saldo pendiente.
+        expect(schedule.first.montoPagado, 5000);
+        expect(schedule.first.estado, 'PARCIAL');
+
+        // Las demás cuotas deben permanecer pendientes.
+        expect(schedule[1].estado, 'PENDIENTE');
+      },
+    );
+
+    test(
+      'debe regenerar las cuotas al realizar un abono para reducir el plazo',
+      () async {
+        // Arrange: registra una deuda y consulta sus condiciones originales.
+        final service = DebtService();
+        final debtId = await createTestDebt(service);
+
+        final originalDebt = await service.getDebtById(debtId);
+
+        // Act: realiza un abono extraordinario para reducir el plazo.
+        await service.registerExtraordinaryPayment(
+          DebtPaymentModel(
+            monto: 100000,
+            fecha: '2026-11-02',
+            idDeuda: debtId,
+            fechaRegistro: '2026-11-02',
+            tipoPago: 'EXTRAORDINARIO',
+            opcionAbono: 'REDUCIR_PLAZO',
+          ),
+        );
+
+        // Consulta la deuda y el calendario actualizado.
+        final updatedDebt = await service.getDebtById(debtId);
+        final schedule = await service.getAmortizationSchedule(debtId);
+
+        // Assert: verifica que el plazo haya disminuido.
+        expect(updatedDebt!.plazo, lessThan(originalDebt!.plazo!));
+
+        // El calendario debe coincidir con el nuevo plazo.
+        expect(schedule.length, updatedDebt.plazo);
+
+        // La primera cuota pendiente conserva su fecha de vencimiento.
+        expect(schedule.first.fechaVencimiento, '2026-12-02');
+
+        // El calendario debe finalizar con saldo de capital cero.
+        expect(schedule.last.saldoCapitalFinal, 0);
+      },
+    );
+
+    test(
+      'debe regenerar las cuotas al realizar un abono para reducir la cuota',
+      () async {
+        // Arrange: registra una deuda y consulta sus condiciones originales.
+        final service = DebtService();
+        final debtId = await createTestDebt(service);
+
+        final originalDebt = await service.getDebtById(debtId);
+
+        // Act: realiza un abono extraordinario para reducir la cuota.
+        await service.registerExtraordinaryPayment(
+          DebtPaymentModel(
+            monto: 100000,
+            fecha: '2026-11-02',
+            idDeuda: debtId,
+            fechaRegistro: '2026-11-02',
+            tipoPago: 'EXTRAORDINARIO',
+            opcionAbono: 'REDUCIR_CUOTA',
+          ),
+        );
+
+        // Consulta la deuda y el calendario actualizado.
+        final updatedDebt = await service.getDebtById(debtId);
+        final schedule = await service.getAmortizationSchedule(debtId);
+
+        // Assert: la cuota mensual debe disminuir.
+        expect(
+          updatedDebt!.cuotaMensual,
+          lessThan(originalDebt!.cuotaMensual!),
+        );
+
+        // El plazo original debe conservarse.
+        expect(updatedDebt.plazo, originalDebt.plazo);
+
+        // El calendario debe conservar la cantidad de cuotas.
+        expect(schedule, hasLength(originalDebt.plazo!));
+
+        // El saldo final debe ser cero.
+        expect(schedule.last.saldoCapitalFinal, 0);
+      },
+    );
+
+    test(
+      'debe actualizar las condiciones financieras de una deuda sin pagos',
+      () async {
+        // Arrange: crea una deuda sin pagos registrados.
+        final service = DebtService(
+          notificationService: FakeNotificationService(),
+        );
+        final debtId = await createTestDebt(service);
+
+        // Consulta las condiciones originales.
+        final originalDebt = await service.getDebtById(debtId);
+
+        // Construye la deuda con nuevas condiciones financieras.
+        final updatedDebt = DebtModel(
+          idDeuda: debtId,
+          acreedor: 'Banco actualizado',
+          montoTotal: 1500000,
+          saldoPendiente: 1500000,
+          tasaInteresEA: 18,
+          plazo: 18,
+          fechaInicio: '2026-12-02',
+          recordatorio: false,
+          estado: 'Activa',
+          idUsuario: 1,
+          fechaRegistro: originalDebt!.fechaRegistro,
+        );
+
+        // Act: actualiza la deuda.
+        final result = await service.updateDebt(updatedDebt);
+
+        // Consulta la deuda y su calendario actualizado.
+        final savedDebt = await service.getDebtById(debtId);
+        final schedule = await service.getAmortizationSchedule(debtId);
+
+        // Assert: verifica que la actualización haya sido exitosa.
+        expect(result, 1);
+        expect(savedDebt!.montoTotal, 1500000);
+        expect(savedDebt.saldoPendiente, 1500000);
+        expect(savedDebt.saldoCapital, 1500000);
+        expect(savedDebt.tasaInteresEA, 18);
+        expect(savedDebt.plazo, 18);
+        expect(savedDebt.fechaInicio, '2026-12-02');
+
+        // Verifica que se haya recalculado la cuota mensual.
+        expect(savedDebt.cuotaMensual, isNotNull);
+        expect(savedDebt.cuotaMensual, greaterThan(0));
+
+        // Verifica que se haya generado el nuevo calendario.
+        expect(schedule, hasLength(18));
+        expect(schedule.first.fechaVencimiento, '2027-01-02');
+
+        // No deben generarse pagos ni gastos por editar la deuda.
+        expect(await service.getPaymentsByDebt(debtId), isEmpty);
+
+        final db = await databaseHelper.database;
+        final expenses = await db.rawQuery(
+          'SELECT * FROM gasto WHERE origen = ?',
+          ['DEUDA'],
+        );
+
+        expect(expenses, isEmpty);
+      },
+    );
   });
 }

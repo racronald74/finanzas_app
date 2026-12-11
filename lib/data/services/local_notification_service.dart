@@ -31,13 +31,6 @@ class LocalNotificationService {
     // Obtiene la zona horaria configurada en el dispositivo.
     final timezoneInfo = await FlutterTimezone.getLocalTimezone();
 
-    // Diagnóstico temporal de la zona horaria del dispositivo.
-    debugPrint('========== DIAGNÓSTICO DE ZONA HORARIA ==========');
-    debugPrint('Zona detectada: ${timezoneInfo.identifier}');
-    debugPrint('DateTime.now(): ${DateTime.now()}');
-    debugPrint('Zona del sistema: ${DateTime.now().timeZoneName}');
-    debugPrint('Desfase local: ${DateTime.now().timeZoneOffset}');
-
     // Normaliza el identificador GMT para que sea reconocido por timezone.
     final String identificadorZona = timezoneInfo.identifier == 'GMT'
         ? 'Etc/GMT'
@@ -45,10 +38,6 @@ class LocalNotificationService {
 
     // Configura la zona horaria para programar los avisos.
     tz.setLocalLocation(tz.getLocation(identificadorZona));
-
-    // Muestra la zona horaria que utilizará el complemento.
-    debugPrint('Zona configurada en timezone: ${tz.local.name}');
-    debugPrint('================================================');
 
     // Configuración inicial para Android.
     const androidSettings = AndroidInitializationSettings(
@@ -166,18 +155,6 @@ class LocalNotificationService {
     // Convierte la fecha a la zona horaria configurada.
     final scheduledTimezoneDate = tz.TZDateTime.from(scheduledDate, tz.local);
 
-    // Diagnóstico temporal de la conversión de fecha y hora.
-    debugPrint('========== DIAGNÓSTICO DE PROGRAMACIÓN ==========');
-    debugPrint('Fecha recibida: $scheduledDate');
-    debugPrint('¿Fecha UTC?: ${scheduledDate.isUtc}');
-    debugPrint('Timestamp recibido: ${scheduledDate.millisecondsSinceEpoch}');
-    debugPrint('Fecha convertida: $scheduledTimezoneDate');
-    debugPrint('Fecha convertida a UTC: ${scheduledTimezoneDate.toUtc()}');
-    debugPrint(
-      'Timestamp programado: ${scheduledTimezoneDate.millisecondsSinceEpoch}',
-    );
-    debugPrint('================================================');
-
     // Comprueba si Android permite utilizar alarmas exactas.
     final bool permisoExacto = await canScheduleExactAlarms();
 
@@ -251,26 +228,6 @@ class LocalNotificationService {
 
     // Devuelve las notificaciones pendientes de Android.
     return _notificationsPlugin.pendingNotificationRequests();
-  }
-
-  /// Muestra en consola las notificaciones que Android tiene programadas.
-  Future<void> diagnosticarNotificacionesPendientes() async {
-    // Consulta las notificaciones pendientes del sistema.
-    final notificaciones = await getPendingNotifications();
-
-    // Muestra la cantidad de notificaciones encontradas.
-    debugPrint('========== DIAGNÓSTICO DE NOTIFICACIONES ==========');
-    debugPrint('Total pendientes: ${notificaciones.length}');
-
-    // Muestra los datos de cada notificación.
-    for (final notificacion in notificaciones) {
-      debugPrint('ID: ${notificacion.id}');
-      debugPrint('Título: ${notificacion.title}');
-      debugPrint('Contenido: ${notificacion.body}');
-      debugPrint('------------------------------------------------');
-    }
-
-    debugPrint('========== FIN DEL DIAGNÓSTICO ==========');
   }
 
   /// Configuración compartida que conserva el sonido del canal Android.

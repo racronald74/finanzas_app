@@ -11,6 +11,7 @@ import '../../../data/models/obligation_model.dart';
 import '../../../data/services/obligation_service.dart';
 import '../../../providers/local_profile_provider.dart';
 import '../../../providers/obligation_provider.dart';
+import '../../../shared/constants/category_icons.dart';
 
 /// Pantalla para registrar o editar una obligación.
 ///
@@ -455,10 +456,10 @@ class _AddObligationScreenState extends State<AddObligationScreen> {
                   child: Row(
                     children: [
                       Icon(
-                        Icons.folder_outlined,
+                        CategoryIcons.getIcon(category.icono),
                         color: _highContrast
-                            ? Colors.black
-                            : Colors.grey.shade600,
+                            ? const Color(0xFF003B8E)
+                            : Theme.of(context).colorScheme.primary,
                       ),
                       const SizedBox(width: 10),
                       Flexible(

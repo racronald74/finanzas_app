@@ -20,7 +20,11 @@ class DashboardProvider extends ChangeNotifier {
   DashboardSummary _summary = DashboardSummary.empty();
 
   // Estado de carga de la información.
-  bool _isLoading = false;
+  // Inicia activo para evitar mostrar el Dashboard vacío.
+  bool _isLoading = true;
+
+  // Indica si el Dashboard ya completó su primera carga.
+  bool _hasLoadedOnce = false;
 
   // Mensaje de error de la última consulta.
   String? _errorMessage;
@@ -29,6 +33,8 @@ class DashboardProvider extends ChangeNotifier {
 
   bool get isLoading => _isLoading;
 
+  bool get hasLoadedOnce => _hasLoadedOnce;
+
   String? get errorMessage => _errorMessage;
 
   /// Restablece la información del Dashboard después de eliminar
@@ -36,6 +42,7 @@ class DashboardProvider extends ChangeNotifier {
   void clearData() {
     _summary = DashboardSummary.empty();
     _isLoading = false;
+    _hasLoadedOnce = false;
     _errorMessage = null;
 
     notifyListeners();
@@ -53,9 +60,13 @@ class DashboardProvider extends ChangeNotifier {
     required ObligationProvider obligationProvider,
     required DebtProvider debtProvider,
   }) async {
-    _isLoading = true;
+    // Solo muestra la carga cuando todavía no existen datos iniciales.
+    if (!_hasLoadedOnce) {
+      _isLoading = true;
+      notifyListeners();
+    }
+
     _errorMessage = null;
-    notifyListeners();
 
     try {
       // Define el período mensual actual.
@@ -73,13 +84,14 @@ class DashboardProvider extends ChangeNotifier {
       final currentFixedIncome = await incomeProvider
           .getFixedIncomeTotalByPeriod(idUsuario, fechaInicio, fechaFin);
 
-      // Consulta los ingresos y gastos del mes actual.
+      // Consulta los ingresos del mes actual.
       final incomes = await incomeProvider.loadIncomesByPeriod(
         idUsuario,
         fechaInicio,
         fechaFin,
       );
 
+      // Consulta los gastos del mes actual.
       final expenses = await expenseProvider.loadExpensesByPeriod(
         idUsuario,
         fechaInicio,
@@ -106,8 +118,10 @@ class DashboardProvider extends ChangeNotifier {
       // Carga el ahorro acumulado de las metas.
       await goalProvider.loadGoals(idUsuario);
 
-      // Carga las obligaciones y deudas pendientes.
+      // Carga las obligaciones pendientes.
       await obligationProvider.loadObligations(idUsuario);
+
+      // Carga las deudas pendientes.
       await debtProvider.loadDebts(idUsuario);
 
       // Prepara los movimientos recientes del período actual.
@@ -143,6 +157,10 @@ class DashboardProvider extends ChangeNotifier {
       // Conserva el mensaje para facilitar el diagnóstico.
       _errorMessage = error.toString();
     } finally {
+      // Marca que la primera carga ya terminó.
+      _hasLoadedOnce = true;
+
+      // Finaliza el estado de carga sin ocultar el resumen existente.
       _isLoading = false;
       notifyListeners();
     }

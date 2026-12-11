@@ -11,6 +11,9 @@ class GoalProvider extends ChangeNotifier {
 
   bool _isLoading = false;
 
+  // Indica si ya se completó la primera carga de metas.
+  bool _hasLoadedGoals = false;
+
   String? _errorMessage;
 
   /// Lista de metas registradas.
@@ -18,6 +21,9 @@ class GoalProvider extends ChangeNotifier {
 
   /// Indica si existe una operación en curso.
   bool get isLoading => _isLoading;
+
+  /// Indica si ya se realizó la primera carga de metas.
+  bool get hasLoadedGoals => _hasLoadedGoals;
 
   /// Mensaje de error de la última operación.
   String? get errorMessage => _errorMessage;
@@ -39,9 +45,6 @@ class GoalProvider extends ChangeNotifier {
   }
 
   /// Calcula el progreso global de todas las metas.
-  ///
-  /// Se obtiene dividiendo el ahorro acumulado total
-  /// entre el monto objetivo total.
   int get totalProgress {
     if (_goals.isEmpty) {
       return 0;
@@ -63,9 +66,6 @@ class GoalProvider extends ChangeNotifier {
   }
 
   /// Calcula el aporte mensual requerido para todas las metas activas.
-  ///
-  /// Suma el aporte mensual necesario de cada meta para alcanzar
-  /// su objetivo dentro del tiempo restante.
   double get monthlyGoal {
     double total = 0;
 
@@ -79,25 +79,39 @@ class GoalProvider extends ChangeNotifier {
     return total;
   }
 
+  /// Recupera las metas sin modificar el estado de carga ni notificar.
+  ///
+  /// La lista obtenida también se utiliza para sincronizar los recordatorios,
+  /// evitando realizar una segunda consulta a SQLite.
+  Future<void> _fetchGoals(int idUsuario) async {
+    // Recupera todas las metas del usuario.
+    _goals = await _goalService.listarMetas(idUsuario);
+
+    // Sincroniza los recordatorios utilizando la lista ya consultada.
+    await _goalService.sincronizarRecordatoriosDeMetas(_goals);
+  }
+
   /// Crea una nueva meta.
   Future<bool> createGoal(GoalModel goal) async {
     _isLoading = true;
     _errorMessage = null;
-
     notifyListeners();
 
     try {
+      // Guarda la nueva meta.
       await _goalService.crearMeta(goal);
 
-      await loadGoals(goal.idUsuario);
+      // Actualiza la lista sin iniciar otra operación de carga.
+      await _fetchGoals(goal.idUsuario);
 
       return true;
     } catch (error) {
       _errorMessage = error.toString();
       return false;
     } finally {
+      // Finaliza la operación y notifica una sola vez.
       _isLoading = false;
-
+      _hasLoadedGoals = true;
       notifyListeners();
     }
   }
@@ -106,21 +120,23 @@ class GoalProvider extends ChangeNotifier {
   Future<bool> updateGoal(GoalModel goal) async {
     _isLoading = true;
     _errorMessage = null;
-
     notifyListeners();
 
     try {
+      // Actualiza la meta y sincroniza su recordatorio desde el servicio.
       await _goalService.actualizarMeta(goal);
 
-      await loadGoals(goal.idUsuario);
+      // Recupera la lista actualizada sin notificaciones intermedias.
+      await _fetchGoals(goal.idUsuario);
 
       return true;
     } catch (error) {
       _errorMessage = error.toString();
       return false;
     } finally {
+      // Finaliza la operación y notifica una sola vez.
       _isLoading = false;
-
+      _hasLoadedGoals = true;
       notifyListeners();
     }
   }
@@ -133,31 +149,31 @@ class GoalProvider extends ChangeNotifier {
 
     _isLoading = true;
     _errorMessage = null;
-
     notifyListeners();
 
     try {
+      // Elimina la meta y cancela sus recordatorios asociados.
       await _goalService.eliminarMeta(
         idMeta: goal.idMeta!,
         idUsuario: goal.idUsuario,
       );
 
-      await loadGoals(goal.idUsuario);
+      // Recupera la lista actualizada.
+      await _fetchGoals(goal.idUsuario);
 
       return true;
     } catch (error) {
       _errorMessage = error.toString();
       return false;
     } finally {
+      // Finaliza la operación y notifica una sola vez.
       _isLoading = false;
-
+      _hasLoadedGoals = true;
       notifyListeners();
     }
   }
 
   /// Obtiene una meta específica mediante su identificador.
-  ///
-  /// Delega la consulta al servicio y devuelve el modelo encontrado.
   Future<GoalModel?> getGoalById(int idMeta) async {
     try {
       return await _goalService.obtenerMetaPorIdMeta(idMeta);
@@ -169,46 +185,43 @@ class GoalProvider extends ChangeNotifier {
     }
   }
 
-  /// Carga las metas y sincroniza sus recordatorios.
+  /// Carga todas las metas y sincroniza sus recordatorios.
   Future<void> loadGoals(int idUsuario) async {
     _isLoading = true;
     _errorMessage = null;
-
     notifyListeners();
 
     try {
-      // Recupera las metas registradas del usuario.
-      _goals = await _goalService.listarMetas(idUsuario);
-
-      // Sincroniza las alarmas y recupera registros internos pendientes.
-      await _goalService.sincronizarRecordatorios(idUsuario);
+      await _fetchGoals(idUsuario);
     } catch (error) {
       _errorMessage = error.toString();
     } finally {
       _isLoading = false;
-
+      _hasLoadedGoals = true;
       notifyListeners();
     }
   }
 
-  /// Carga las metas activas y sincroniza sus recordatorios.
+  /// Carga las metas activas y sincroniza los recordatorios.
   Future<void> loadActiveGoals(int idUsuario) async {
     _isLoading = true;
     _errorMessage = null;
-
     notifyListeners();
 
     try {
-      // Recupera las metas activas.
+      // Recupera únicamente las metas activas para la lista del provider.
       _goals = await _goalService.listarMetasActivas(idUsuario);
 
-      // Sincroniza los recordatorios de todas las metas del usuario.
-      await _goalService.sincronizarRecordatorios(idUsuario);
+      // La sincronización conserva el comportamiento anterior:
+      // considera todas las metas del usuario.
+      final todasLasMetas = await _goalService.listarMetas(idUsuario);
+
+      await _goalService.sincronizarRecordatoriosDeMetas(todasLasMetas);
     } catch (error) {
       _errorMessage = error.toString();
     } finally {
       _isLoading = false;
-
+      _hasLoadedGoals = true;
       notifyListeners();
     }
   }
@@ -217,7 +230,6 @@ class GoalProvider extends ChangeNotifier {
   Future<void> loadCompletedGoals(int idUsuario) async {
     _isLoading = true;
     _errorMessage = null;
-
     notifyListeners();
 
     try {
@@ -226,7 +238,7 @@ class GoalProvider extends ChangeNotifier {
       _errorMessage = error.toString();
     } finally {
       _isLoading = false;
-
+      _hasLoadedGoals = true;
       notifyListeners();
     }
   }
@@ -235,6 +247,7 @@ class GoalProvider extends ChangeNotifier {
   void clearData() {
     _goals = [];
     _isLoading = false;
+    _hasLoadedGoals = false;
     _errorMessage = null;
 
     notifyListeners();

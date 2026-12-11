@@ -5,7 +5,6 @@ import '../models/obligation_model.dart';
 import '../repositories/category_repository.dart';
 import '../repositories/obligation_repository.dart';
 import '../services/notification_service.dart';
-import 'package:flutter/foundation.dart';
 
 /// Servicio del módulo Obligaciones.
 ///
@@ -87,40 +86,24 @@ class ObligationService {
 
   /// Obtiene las obligaciones de un usuario.
   ///
-  /// Materializa las obligaciones recurrentes del período actual
-  /// y genera los recordatorios de las que vencen mañana.
+  /// Consulta SQLite sin materializar recurrencias
+  /// ni generar recordatorios.
   Future<List<ObligationModel>> getObligationsByUser(int idUsuario) async {
-    await _materializeCurrentPeriodObligations(idUsuario);
-
-    // Consulta las obligaciones después de materializar las recurrentes.
-    final obligations = await _obligationRepository.getObligationsByUser(
-      idUsuario,
-    );
-
-    // Revisa cuáles necesitan generar un recordatorio.
-    await _generateUpcomingObligationNotifications(obligations);
-
-    return obligations;
+    return await _obligationRepository.getObligationsByUser(idUsuario);
   }
 
   /// Sincroniza los recordatorios de las obligaciones existentes.
   Future<void> sincronizarRecordatorios(int idUsuario) async {
-    // Diagnóstico temporal: confirma el inicio de la consulta.
-    debugPrint('OBLIGACIONES: iniciando sincronización.');
-    debugPrint('OBLIGACIONES: usuario $idUsuario.');
+    // Materializa las obligaciones recurrentes del período actual.
+    await _materializeCurrentPeriodObligations(idUsuario);
 
-    // Consulta las obligaciones existentes directamente en SQLite.
+    // Consulta las obligaciones después de materializar las recurrencias.
     final obligations = await _obligationRepository.getObligationsByUser(
       idUsuario,
     );
 
-    // Muestra cuántas obligaciones encontró.
-    debugPrint('OBLIGACIONES: registros encontrados: ${obligations.length}.');
-
-    // Genera únicamente los recordatorios que correspondan.
+    // Genera los recordatorios que correspondan.
     await _generateUpcomingObligationNotifications(obligations);
-
-    debugPrint('OBLIGACIONES: sincronización finalizada.');
   }
 
   /// Programa los recordatorios de obligaciones pendientes.

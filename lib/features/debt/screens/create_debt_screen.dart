@@ -31,6 +31,12 @@ class _CreateDebtScreenState extends State<CreateDebtScreen> {
 
   bool _reminderEnabled = false;
 
+  // Indica si la deuda tiene pagos registrados.
+  bool _hasPayments = false;
+
+  // Indica si se está consultando el historial de pagos.
+  bool _isCheckingPayments = false;
+
   /// Detecta si está activo el tema de alto contraste.
   bool _isHighContrast(BuildContext context) {
     return Theme.of(context).colorScheme.primary == const Color(0xFF003B8E);
@@ -169,7 +175,8 @@ class _CreateDebtScreenState extends State<CreateDebtScreen> {
         ),
       );
 
-      Navigator.of(context).pop();
+      // Informa a la pantalla anterior que la deuda se guardó correctamente.
+      Navigator.of(context).pop(true);
       return;
     }
 
@@ -267,6 +274,17 @@ class _CreateDebtScreenState extends State<CreateDebtScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
+
+                  // Bloquea el monto cuando existen pagos registrados.
+                  readOnly: _hasPayments || _isCheckingPayments,
+
+                  // Explica por qué el monto no puede modificarse.
+                  helperText: _isCheckingPayments
+                      ? 'Consultando historial de pagos...'
+                      : _hasPayments
+                      ? 'No puedes modificar el monto porque esta deuda tiene pagos registrados.'
+                      : null,
+
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
                       return 'Ingresa el monto de la deuda.';
@@ -294,6 +312,15 @@ class _CreateDebtScreenState extends State<CreateDebtScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
+                  // Bloquea la tasa cuando existen pagos registrados.
+                  readOnly: _hasPayments || _isCheckingPayments,
+
+                  // Informa por qué no se puede modificar.
+                  helperText: _isCheckingPayments
+                      ? 'Consultando historial de pagos...'
+                      : _hasPayments
+                      ? 'No puedes modificar las condiciones financieras porque esta deuda tiene pagos registrados.'
+                      : null,
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
                       return null;
@@ -319,6 +346,15 @@ class _CreateDebtScreenState extends State<CreateDebtScreen> {
                   hint: 'Número de meses',
                   icon: Icons.calendar_month_outlined,
                   keyboardType: TextInputType.number,
+                  // Bloquea el plazo cuando existen pagos registrados.
+                  readOnly: _hasPayments || _isCheckingPayments,
+
+                  // Informa por qué no se puede modificar.
+                  helperText: _isCheckingPayments
+                      ? 'Consultando historial de pagos...'
+                      : _hasPayments
+                      ? 'No puedes modificar las condiciones financieras porque esta deuda tiene pagos registrados.'
+                      : null,
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
                       return 'Ingresa el plazo.';
@@ -411,6 +447,8 @@ class _CreateDebtScreenState extends State<CreateDebtScreen> {
     required IconData icon,
     TextInputType? keyboardType,
     String? Function(String?)? validator,
+    bool readOnly = false,
+    String? helperText,
   }) {
     final bool highContrast = _isHighContrast(context);
 
@@ -420,10 +458,15 @@ class _CreateDebtScreenState extends State<CreateDebtScreen> {
       controller: controller,
       keyboardType: keyboardType,
       validator: validator,
+
+      // Permite bloquear la edición cuando existen pagos.
+      readOnly: readOnly,
+
       style: TextStyle(color: highContrast ? Colors.black : null),
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
+        helperText: helperText,
         prefixIcon: Icon(icon, color: highContrast ? Colors.black : null),
         labelStyle: TextStyle(color: highContrast ? Colors.black : null),
         hintStyle: TextStyle(color: highContrast ? Colors.black54 : null),
@@ -459,7 +502,8 @@ class _CreateDebtScreenState extends State<CreateDebtScreen> {
     final bool highContrast = _isHighContrast(context);
 
     return InkWell(
-      onTap: _selectStartDate,
+      // Bloquea la selección de fecha cuando existen pagos registrados.
+      onTap: (_hasPayments || _isCheckingPayments) ? null : _selectStartDate,
       borderRadius: BorderRadius.circular(14),
       child: InputDecorator(
         decoration: InputDecoration(
@@ -562,6 +606,46 @@ class _CreateDebtScreenState extends State<CreateDebtScreen> {
 
       _startDate = DateTime.tryParse(debt.fechaInicio);
       _reminderEnabled = debt.recordatorio;
+      // Consulta si existen pagos antes de permitir modificar la deuda.
+      _checkExistingPayments();
+    }
+  }
+
+  /// Consulta si la deuda tiene pagos registrados.
+  Future<void> _checkExistingPayments() async {
+    // Obtiene el identificador de la deuda que se está editando.
+    final int? debtId = widget.debt?.idDeuda;
+
+    if (debtId == null) return;
+
+    setState(() {
+      _isCheckingPayments = true;
+    });
+
+    try {
+      // Consulta si existen pagos asociados a la deuda.
+      final hasPayments = await context.read<DebtProvider>().hasPayments(
+        debtId,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _hasPayments = hasPayments;
+        _isCheckingPayments = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isCheckingPayments = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudo consultar el historial de pagos.'),
+        ),
+      );
     }
   }
 }

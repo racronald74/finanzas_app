@@ -4,7 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 class CategoryRepository {
   // Comprueba si una categoría tiene registros asociados.
-  // Recibe DatabaseExecutor para funcionar tanto con Database como con Transaction.
+  // Recibe DatabaseExecutor para funcionar con Database y Transaction.
   Future<bool> _hasAssociatedRecords(
     DatabaseExecutor executor, {
     required int idCategoria,
@@ -86,7 +86,7 @@ class CategoryRepository {
         tieneMetas;
   }
 
-  // Consulta públicamente si una categoría personalizada está en uso.
+  // Consulta si una categoría personalizada está en uso.
   Future<bool> isCategoryInUse({
     required int idCategoria,
     required int idUsuario,
@@ -119,7 +119,9 @@ class CategoryRepository {
     );
   }
 
-  /// Insertar categoría
+  /// Inserta una categoría.
+  ///
+  /// El modelo proporciona el icono predeterminado cuando no se especifica.
   Future<int> insertCategory(CategoryModel category) async {
     final db = await DatabaseHelper.instance.database;
 
@@ -172,7 +174,7 @@ class CategoryRepository {
         );
       }
 
-      // Actualiza únicamente la categoría personalizada del usuario.
+      // Actualiza únicamente el nombre de la categoría personalizada.
       return await txn.update(
         'categoria',
         {'nombre': nombre},
@@ -187,7 +189,6 @@ class CategoryRepository {
   }
 
   // Elimina una categoría personalizada si no tiene registros asociados.
-  // La validación y la eliminación se ejecutan en una transacción.
   Future<int> deleteCategory({
     required int idCategoria,
     required int idUsuario,
@@ -244,7 +245,7 @@ class CategoryRepository {
     });
   }
 
-  /// Obtener todas las categorías
+  /// Obtiene todas las categorías.
   Future<List<CategoryModel>> getCategories() async {
     final db = await DatabaseHelper.instance.database;
 
@@ -253,7 +254,7 @@ class CategoryRepository {
     return result.map((e) => CategoryModel.fromMap(e)).toList();
   }
 
-  /// Obtener categorías por tipo
+  /// Obtiene las categorías correspondientes a un tipo.
   Future<List<CategoryModel>> getCategoriesByType(String tipo) async {
     final db = await DatabaseHelper.instance.database;
 

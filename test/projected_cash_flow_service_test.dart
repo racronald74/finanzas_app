@@ -14,6 +14,8 @@ import 'package:finanzas_app/data/services/projected_cash_flow_service.dart';
 
 import 'package:finanzas_app/data/models/amortization_installment_model.dart';
 import 'package:finanzas_app/data/repositories/amortization_schedule_repository.dart';
+import 'package:finanzas_app/data/models/debt_model.dart';
+import 'package:finanzas_app/data/repositories/debt_repository.dart';
 
 /// Repositorio simulado para las pruebas de ingresos fijos.
 class FakeFixedIncomeRepository extends FixedIncomeRepository {
@@ -91,6 +93,16 @@ class FakeAmortizationScheduleRepository
   }
 }
 
+// Repositorio falso para simular la consulta de deudas durante las pruebas.
+class FakeDebtRepository extends DebtRepository {
+  List<DebtModel> debts = [];
+
+  @override
+  Future<List<DebtModel>> getDebtsByUser(int idUsuario) async {
+    return debts;
+  }
+}
+
 void main() {
   late FakeFixedIncomeRepository fixedRepository;
   late FakeIncomeRepository incomeRepository;
@@ -98,6 +110,8 @@ void main() {
   late FakeObligationRepository obligationRepository;
   late ProjectedCashFlowService service;
   late FakeAmortizationScheduleRepository amortizationRepository;
+  // Repositorio falso para simular las consultas de deudas.
+  late FakeDebtRepository debtRepository;
 
   const idUsuario = 1;
 
@@ -203,12 +217,32 @@ void main() {
     );
   }
 
+  // Construye una deuda para las pruebas.
+  DebtModel createDebt({required int idDeuda, required String acreedor}) {
+    return DebtModel(
+      idDeuda: idDeuda,
+      acreedor: acreedor,
+      montoTotal: 12000000,
+      saldoPendiente: 12000000,
+      saldoCapital: 12000000,
+      tasaInteresEA: 18,
+      cuotaMensual: 1097000,
+      plazo: 12,
+      fechaInicio: '2026-01-01',
+      recordatorio: false,
+      estado: 'Activa',
+      idUsuario: idUsuario,
+      fechaRegistro: '2026-01-01',
+    );
+  }
+
   setUp(() {
     fixedRepository = FakeFixedIncomeRepository();
     incomeRepository = FakeIncomeRepository();
     expenseRepository = FakeExpenseRepository();
     obligationRepository = FakeObligationRepository();
     amortizationRepository = FakeAmortizationScheduleRepository();
+    debtRepository = FakeDebtRepository();
 
     fixedRepository.config = createConfig();
 
@@ -219,6 +253,7 @@ void main() {
       expenseRepository: expenseRepository,
       obligationRepository: obligationRepository,
       amortizationRepository: amortizationRepository,
+      debtRepository: debtRepository,
     );
   });
 
@@ -634,6 +669,30 @@ void main() {
       expect(cycles[0].commitments.first.sourceId, 1);
     });
 
+    test('Muestra el nombre del acreedor en las cuotas de deuda', () async {
+      // Registra una deuda con su respectivo acreedor.
+      debtRepository.debts = [createDebt(idDeuda: 1, acreedor: 'Banco Bogota')];
+
+      // Registra una cuota pendiente asociada a esa deuda.
+      amortizationRepository.installments = [
+        createInstallment(
+          idCuota: 20,
+          numeroCuota: 1,
+          fechaVencimiento: '2026-01-08',
+          valorCuota: 500000,
+        ),
+      ];
+
+      // Genera los ciclos proyectados.
+      final cycles = await service.getProjectedCycles(
+        idUsuario: idUsuario,
+        referenceDate: DateTime(2026, 1, 6),
+      );
+
+      // Verifica que se muestre el nombre del acreedor.
+      expect(cycles[0].commitments.first.description, 'Cuota 1 - Banco Bogota');
+    });
+
     test(
       'Descuenta los pagos parciales de las cuotas de amortización',
       () async {
@@ -728,6 +787,58 @@ void main() {
       expect(commitments.length, 1);
       expect(commitments.first.amount, 400000);
       expect(cycles[0].pendingCommitments, 400000);
+    });
+
+    test('Descuenta las cuotas de deuda del disponible proyectado', () async {
+      // Configura un ingreso fijo semanal de un millón.
+      fixedRepository.config = createConfig();
+
+      // Registra una cuota pendiente de 300.000.
+      amortizationRepository.installments = [
+        createInstallment(
+          idCuota: 7,
+          numeroCuota: 1,
+          fechaVencimiento: '2026-01-08',
+          valorCuota: 300000,
+        ),
+      ];
+
+      // Calcula los ciclos proyectados.
+      final cycles = await service.getProjectedCycles(
+        idUsuario: idUsuario,
+        referenceDate: DateTime(2026, 1, 6),
+      );
+
+      // El primer ciclo debe descontar la cuota.
+      expect(cycles[0].pendingCommitments, 300000);
+      expect(cycles[0].projectedAvailable, 700000);
+
+      // El siguiente ciclo debe conservar el disponible anterior.
+      expect(cycles[1].realBalance, 700000);
+    });
+
+    test('No proyecta cuotas que ya no tienen saldo pendiente', () async {
+      // Registra una cuota cuyo importe ya fue cubierto.
+      amortizationRepository.installments = [
+        createInstallment(
+          idCuota: 8,
+          numeroCuota: 1,
+          fechaVencimiento: '2026-01-08',
+          valorCuota: 500000,
+          montoPagado: 500000,
+          estado: 'PARCIAL',
+        ),
+      ];
+
+      // Calcula los ciclos proyectados.
+      final cycles = await service.getProjectedCycles(
+        idUsuario: idUsuario,
+        referenceDate: DateTime(2026, 1, 6),
+      );
+
+      // No debe existir ningún compromiso por esa cuota.
+      expect(cycles[0].pendingCommitments, 0);
+      expect(cycles[0].commitments, isEmpty);
     });
 
     test('Traslada el disponible proyectado al siguiente ciclo', () async {

@@ -112,26 +112,30 @@ class _DashboardContent extends StatelessWidget {
 
           const SizedBox(height: 16),
 
-          // Indicadores mensuales.
+          // Indicadores mensuales de ingresos y gastos.
           Row(
             children: [
               Expanded(
-                child: _FinancialCard(
+                child: // Tarjeta de ingresos.
+                _FinancialCard(
                   title: 'Ingresos del mes',
                   amount: summary.monthlyIncome,
                   color: Colors.green.shade700,
                   icon: Icons.trending_up,
                   imageAsset: 'assets/images/ingresos_del_mes.png',
+                  cardColor: const Color(0xFFB7E4C7),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _FinancialCard(
+                child: // Tarjeta de gastos.
+                _FinancialCard(
                   title: 'Gastos del mes',
                   amount: summary.monthlyExpenses,
                   color: Colors.red.shade700,
                   icon: Icons.trending_down,
                   imageAsset: 'assets/images/gastos_del_mes.png',
+                  cardColor: const Color(0xFFFFD0A1),
                 ),
               ),
             ],
@@ -139,24 +143,26 @@ class _DashboardContent extends StatelessWidget {
 
           const SizedBox(height: 12),
 
-          // Ahorro acumulado en metas.
+          // Tarjeta de ahorro acumulado.
           _FinancialCard(
             title: 'Ahorro acumulado en metas',
             amount: summary.goalSavings,
             color: Colors.blue.shade700,
             icon: Icons.savings_outlined,
             imageAsset: 'assets/images/ahorro_acumulado.png',
+            horizontal: true,
+            cardColor: const Color(0xFFBBD3FF),
           ),
 
           // Comparación visual de ingresos y gastos del mes.
-          const SizedBox(height: 24),
+          const SizedBox(height: 12),
 
           _IncomeExpenseChart(
             income: summary.monthlyIncome,
             expenses: summary.monthlyExpenses,
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
 
           // Movimientos recientes.
           _SectionTitle(title: 'Últimos movimientos'),
@@ -292,123 +298,205 @@ class _FinancialCard extends StatelessWidget {
   final double amount;
   final Color color;
   final IconData icon;
-  final String? imageAsset;
   final bool highlighted;
+  final bool horizontal;
+  // Ruta de la imagen personalizada de la tarjeta.
+  final String? imageAsset;
+  // Color de fondo personalizado de la tarjeta.
+  final Color? cardColor;
 
   const _FinancialCard({
     required this.title,
     required this.amount,
     required this.color,
     required this.icon,
-    this.imageAsset,
     this.highlighted = false,
+    this.horizontal = false,
+    this.imageAsset,
+    this.cardColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final highContrast = _isHighContrast(context);
 
+    // Define el estilo común de todas las tarjetas.
     return Card(
-      // Conserva el fondo azul de la tarjeta principal.
       color: highlighted
           ? Colors.blue.shade700
           : highContrast
           ? Colors.white
-          : null,
-      // Agrega un borde negro a las tarjetas en alto contraste.
-      shape: highContrast
-          ? RoundedRectangleBorder(
-              side: const BorderSide(color: Colors.black, width: 1.5),
-              borderRadius: BorderRadius.circular(12),
-            )
-          : null,
+          : cardColor ?? Colors.white,
+      elevation: highlighted ? 0 : 2,
+      shadowColor: Colors.black.withValues(alpha: 0.08),
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: highContrast
+            ? const BorderSide(color: Colors.black, width: 1.5)
+            : BorderSide.none,
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: highlighted
-            ? Row(
-                children: [
-                  // Información del saldo disponible.
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(icon, color: Colors.white),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Saldo disponible',
-                          style: TextStyle(color: Colors.white),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _formatCurrency(amount),
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Logo de FinanzasApp con bordes suavemente desvanecidos.
-                  Transform.rotate(
-                    angle: -0.15,
-                    child: ShaderMask(
-                      // Aplica una máscara radial para integrar los bordes con la tarjeta.
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback: (Rect bounds) {
-                        return const RadialGradient(
-                          center: Alignment.center,
-                          radius: 0.85,
-                          colors: [
-                            Colors.black,
-                            Colors.black,
-                            Colors.transparent,
-                          ],
-                          stops: [0.0, 0.65, 1.0],
-                        ).createShader(bounds);
-                      },
-                      child: Image.asset(
-                        'assets/images/logo_finanzasApp.png',
-                        width: 88,
-                        height: 88,
-                        fit: BoxFit.contain,
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Muestra la imagen personalizada o el icono predeterminado.
-                  if (imageAsset != null)
-                    Image.asset(
-                      imageAsset!,
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.contain,
-                    )
-                  else
-                    Icon(icon, color: color),
-                  const SizedBox(height: 10),
-                  Text(
-                    title,
-                    style: TextStyle(color: highContrast ? Colors.black : null),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _formatCurrency(amount),
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: color,
-                    ),
-                  ),
-                ],
-              ),
+            ? _buildHighlightedContent()
+            : horizontal
+            ? _buildHorizontalContent(highContrast)
+            : _buildVerticalContent(highContrast),
       ),
+    );
+  }
+
+  /// Contenido de la tarjeta principal de saldo disponible.
+  Widget _buildHighlightedContent() {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: Colors.white),
+              const SizedBox(height: 10),
+              const Text(
+                'Saldo disponible',
+                style: TextStyle(color: Colors.white),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _formatCurrency(amount),
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Conserva el logotipo actual de FinanzasApp.
+        Transform.rotate(
+          angle: -0.15,
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (Rect bounds) {
+              return const RadialGradient(
+                center: Alignment.center,
+                radius: 0.85,
+                colors: [Colors.black, Colors.black, Colors.transparent],
+                stops: [0.0, 0.65, 1.0],
+              ).createShader(bounds);
+            },
+            child: Image.asset(
+              'assets/images/logo_finanzasApp.png',
+              width: 88,
+              height: 88,
+              fit: BoxFit.contain,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Contenido vertical para ingresos y gastos.
+  Widget _buildVerticalContent(bool highContrast) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Icono dentro de un círculo de color suave.
+        _buildIconContainer(),
+
+        const SizedBox(height: 12),
+
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 13,
+            color: highContrast ? Colors.black : Colors.black87,
+          ),
+        ),
+
+        const SizedBox(height: 6),
+
+        // Cantidad financiera destacada.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            _formatCurrency(amount),
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Contenido horizontal para el ahorro acumulado.
+  Widget _buildHorizontalContent(bool highContrast) {
+    return Row(
+      children: [
+        _buildIconContainer(),
+
+        const SizedBox(width: 14),
+
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: highContrast ? Colors.black : Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _formatCurrency(amount),
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // Contenedor del icono con un fondo de color más intenso.
+  Widget _buildIconContainer() {
+    // Define un fondo diferente según el tipo de tarjeta.
+    final Color backgroundColor;
+
+    if (title == 'Ingresos del mes') {
+      backgroundColor = const Color(0xFF65BD83);
+    } else if (title == 'Gastos del mes') {
+      backgroundColor = const Color(0xFFF5A04D);
+    } else if (title == 'Ahorro acumulado en metas') {
+      backgroundColor = const Color(0xFF729FEA);
+    } else {
+      backgroundColor = color.withValues(alpha: 0.10);
+    }
+
+    return Container(
+      width: 52,
+      height: 52,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: imageAsset != null
+          ? Image.asset(imageAsset!, width: 42, height: 42, fit: BoxFit.contain)
+          : Icon(icon, color: color, size: 26),
     );
   }
 }
@@ -425,22 +513,25 @@ class _IncomeExpenseChart extends StatelessWidget {
     // Obtiene el valor más alto para calcular las proporciones.
     final maxValue = income > expenses ? income : expenses;
 
-    // Evita divisiones entre cero cuando no existen movimientos.
+    // Evita divisiones entre cero.
     final incomeProgress = maxValue > 0 ? income / maxValue : 0.0;
     final expensesProgress = maxValue > 0 ? expenses / maxValue : 0.0;
 
     final highContrast = _isHighContrast(context);
 
     return Card(
-      color: highContrast ? Colors.white : null,
-      shape: highContrast
-          ? RoundedRectangleBorder(
-              side: const BorderSide(color: Colors.black, width: 1.5),
-              borderRadius: BorderRadius.circular(12),
-            )
-          : null,
+      color: highContrast ? Colors.white : Colors.white,
+      elevation: 2,
+      shadowColor: Colors.black.withValues(alpha: 0.08),
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: highContrast
+            ? const BorderSide(color: Colors.black, width: 1.5)
+            : BorderSide.none,
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -449,12 +540,13 @@ class _IncomeExpenseChart extends StatelessWidget {
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: highContrast ? Colors.black : null,
+                color: highContrast ? Colors.black : Colors.black87,
               ),
             ),
-            const SizedBox(height: 20),
 
-            // Barra de ingresos.
+            const SizedBox(height: 22),
+
+            // Barra proporcional de ingresos.
             _ChartBar(
               title: 'Ingresos',
               amount: income,
@@ -462,9 +554,9 @@ class _IncomeExpenseChart extends StatelessWidget {
               color: Colors.green.shade700,
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 22),
 
-            // Barra de gastos.
+            // Barra proporcional de gastos.
             _ChartBar(
               title: 'Gastos',
               amount: expenses,
@@ -499,7 +591,7 @@ class _ChartBar extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Nombre e importe del indicador.
+        // Muestra el nombre y el importe del indicador.
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -507,7 +599,7 @@ class _ChartBar extends StatelessWidget {
               title,
               style: TextStyle(
                 fontWeight: FontWeight.w500,
-                color: highContrast ? Colors.black : null,
+                color: highContrast ? Colors.black : Colors.black87,
               ),
             ),
             Text(
@@ -516,15 +608,18 @@ class _ChartBar extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 8),
 
-        // Barra proporcional al valor más alto.
+        const SizedBox(height: 10),
+
+        // Barra con esquinas redondeadas y proporción correspondiente.
         ClipRRect(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(20),
           child: LinearProgressIndicator(
             value: progress,
-            minHeight: 12,
-            backgroundColor: Colors.grey.shade200,
+            minHeight: 13,
+            backgroundColor: highContrast
+                ? Colors.grey.shade300
+                : Colors.grey.shade200,
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),

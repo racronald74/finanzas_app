@@ -3,8 +3,6 @@ import '../repositories/notification_repository.dart';
 import '../repositories/user_repository.dart';
 import 'local_notification_service.dart';
 
-import 'package:flutter/foundation.dart'; // Permite utilizar debugPrint para el diagnóstico.
-
 /// Servicio encargado de gestionar la lógica de negocio
 /// relacionada con las notificaciones.
 class NotificationService {
@@ -106,16 +104,12 @@ class NotificationService {
 
     // Programa la notificación en Android solamente si está permitido.
     if (mostrarEnAndroid) {
-      debugPrint('NOTIFICACIONES: iniciando programación local.');
-
       await _sincronizarNotificacionLocal(
         idNotificacion: idNotificacion,
         tipo: tipo,
         mensaje: mensaje,
         fechaProgramada: fechaProgramada,
       );
-
-      debugPrint('NOTIFICACIONES: finalizó programación local.');
     }
 
     return idNotificacion;
@@ -236,9 +230,6 @@ class NotificationService {
       scheduledDate: fechaConHora,
       payload: idNotificacion.toString(),
     );
-
-    // Consulta temporalmente las alarmas pendientes en Android.
-    await _localNotificationService.diagnosticarNotificacionesPendientes();
   }
 
   /// Programa un recordatorio de deuda sin crear un registro en SQLite.

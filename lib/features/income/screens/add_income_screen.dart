@@ -8,6 +8,7 @@ import '../../../data/services/category_service.dart';
 import '../../../providers/local_profile_provider.dart';
 import '../../../providers/income_provider.dart';
 
+import '../../../shared/constants/category_icons.dart';
 import '../../../shared/widgets/category_management_sheet.dart';
 
 // Pantalla para agregar o editar un ingreso en la aplicación.
@@ -110,6 +111,7 @@ class _AddIncomeScreenState extends State<AddIncomeScreen> {
   Widget build(BuildContext context) {
     final highContrast = _highContrast;
     final textColor = highContrast ? Colors.black : null;
+
     // Define el color del borde según el modo de visualización.
     final borderColor = highContrast ? Colors.black : const Color(0xFF666666);
 
@@ -170,7 +172,6 @@ class _AddIncomeScreenState extends State<AddIncomeScreen> {
             Container(
               decoration: BoxDecoration(
                 border: Border.all(
-                  // Reutiliza el color definido para ambos modos.
                   color: borderColor,
                   width: highContrast ? 1.5 : 1,
                 ),
@@ -218,28 +219,34 @@ class _AddIncomeScreenState extends State<AddIncomeScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Selector de categorías de ingreso.
+            // Selector de categorías de ingreso con sus respectivos iconos.
             DropdownButtonFormField<String>(
               initialValue: _categoriaSeleccionada,
-
-              // Fondo blanco en modo normal y contraste.
               dropdownColor: Colors.white,
-
-              // Texto oscuro en modo normal y contraste.
               style: const TextStyle(color: Colors.black),
-
               decoration: inputDecoration.copyWith(labelText: 'Categoria'),
-
               items: _categorias.map((categoria) {
                 return DropdownMenuItem<String>(
                   value: categoria.idCategoria.toString(),
-                  child: Text(
-                    categoria.nombre,
-                    style: const TextStyle(color: Colors.black),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        CategoryIcons.getIcon(categoria.icono),
+                        color: highContrast
+                            ? const Color(0xFF003B8E)
+                            : Theme.of(context).primaryColor,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        categoria.nombre,
+                        style: const TextStyle(color: Colors.black),
+                      ),
+                    ],
                   ),
                 );
               }).toList(),
-
               onChanged: (value) {
                 setState(() {
                   _categoriaSeleccionada = value;
@@ -353,6 +360,7 @@ class _AddIncomeScreenState extends State<AddIncomeScreen> {
     );
 
     final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
+
     final success = _isEditing
         ? await incomeProvider.updateIncome(income)
         : await incomeProvider.createIncome(income);
@@ -369,6 +377,7 @@ class _AddIncomeScreenState extends State<AddIncomeScreen> {
           ? 'Ingreso actualizado correctamente'
           : 'Ingreso registrado correctamente',
     );
+
     Navigator.pop(context);
   }
 

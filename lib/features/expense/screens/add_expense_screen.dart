@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 
 import '../../../data/models/category_model.dart';
 import '../../../data/services/category_service.dart';
+import '../../../shared/constants/category_icons.dart';
 import '../../../shared/widgets/category_management_sheet.dart';
 
 /// Pantalla para registrar o editar un gasto.
@@ -278,8 +279,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Campo Nombre.
-              Text('Nombre', style: TextStyle(color: textColor)),
-              const SizedBox(height: 8),
               TextFormField(
                 controller: _nombreController,
                 style: TextStyle(color: textColor),
@@ -300,8 +299,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               const SizedBox(height: 16),
 
               // Campo Monto.
-              Text('Monto', style: TextStyle(color: textColor)),
-              const SizedBox(height: 8),
               TextFormField(
                 controller: _montoController,
                 style: TextStyle(color: textColor),
@@ -339,9 +336,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               const SizedBox(height: 16),
 
               // Selector de categoría.
-              Text('Categoría', style: TextStyle(color: textColor)),
-              const SizedBox(height: 8),
-
               DropdownButtonFormField<int>(
                 initialValue: _categoriaSeleccionada,
                 isExpanded: true,
@@ -360,9 +354,22 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 items: _categorias.map((categoria) {
                   return DropdownMenuItem<int>(
                     value: categoria.idCategoria,
-                    child: Text(
-                      categoria.nombre,
-                      style: TextStyle(color: textColor),
+                    child: Row(
+                      children: [
+                        Icon(
+                          CategoryIcons.getIcon(categoria.icono),
+                          color: primaryColor,
+                          size: 22,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            categoria.nombre,
+                            style: TextStyle(color: textColor),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 }).toList(),
@@ -394,7 +401,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 ),
               ),
 
-              const SizedBox(height: 16),
+              const SizedBox(height: 8),
 
               // Selector de fecha.
               Text('Fecha', style: TextStyle(color: textColor)),
@@ -465,8 +472,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               const SizedBox(height: 16),
 
               // Campo Descripción.
-              Text('Descripción', style: TextStyle(color: textColor)),
-              const SizedBox(height: 8),
               TextFormField(
                 controller: _descripcionController,
                 maxLines: 3,

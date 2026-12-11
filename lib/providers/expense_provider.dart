@@ -1,10 +1,6 @@
-// Permite notificar cambios a la interfaz
 import 'package:flutter/material.dart';
 
-// Modelo de gastos
 import '../data/models/expense_model.dart';
-
-// Servicio del módulo gastos
 import '../data/services/expense_service.dart';
 
 /// Provider encargado de administrar el estado
@@ -13,52 +9,65 @@ import '../data/services/expense_service.dart';
 /// Es el intermediario entre la interfaz y la
 /// lógica de negocio.
 class ExpenseProvider extends ChangeNotifier {
-  /// Servicio del módulo
+  /// Servicio del módulo de gastos.
   final ExpenseService _expenseService = ExpenseService();
 
-  /// Lista de gastos del usuario
+  /// Lista de gastos del usuario.
   List<ExpenseModel> _expenses = [];
 
-  /// Indica si existe una operación en ejecución
+  /// Indica si existe una operación en ejecución.
   bool _isLoading = false;
 
-  /// Mensaje de error para mostrar en pantalla
+  /// Mensaje de error para mostrar en pantalla.
   String _errorMessage = '';
 
-  /// Lectura pública de la lista
+  /// Lectura pública de la lista de gastos.
   List<ExpenseModel> get expenses => _expenses;
 
-  /// Estado de carga
+  /// Estado de carga.
   bool get isLoading => _isLoading;
 
-  /// Último mensaje de error
+  /// Último mensaje de error.
   String get errorMessage => _errorMessage;
 
-  /// Registrar un nuevo gasto
+  /// Consulta los gastos sin emitir notificaciones.
+  ///
+  /// Se utiliza internamente para evitar notificaciones
+  /// intermedias durante las operaciones del provider.
+  Future<void> _fetchExpenses(int idUsuario) async {
+    _expenses = await _expenseService.getExpensesByUser(idUsuario);
+  }
+
+  /// Registra un nuevo gasto.
   Future<bool> createExpense(ExpenseModel expense) async {
+    // Inicia la operación y notifica el estado de carga.
     _isLoading = true;
     _errorMessage = '';
     notifyListeners();
 
     try {
-      // Aplica reglas de negocio
+      // Aplica las reglas de negocio y registra el gasto.
       await _expenseService.createExpense(expense);
-      // Recarga la lista
-      await loadExpenses(expense.idUsuario);
-      _isLoading = false;
-      notifyListeners();
+
+      // Actualiza la lista sin emitir notificaciones intermedias.
+      await _fetchExpenses(expense.idUsuario);
+
       return true;
     } catch (e) {
+      // Conserva el mensaje del error.
       _errorMessage = e.toString();
+      return false;
+    } finally {
+      // Finaliza la operación y notifica el resultado.
       _isLoading = false;
       notifyListeners();
-      return false;
     }
   }
 
-  /// Obtener gastos del usuario
+  /// Obtiene los gastos registrados del usuario.
   Future<void> loadExpenses(int idUsuario) async {
-    _expenses = await _expenseService.getExpensesByUser(idUsuario);
+    // Consulta los gastos y notifica una vez finalizada la carga.
+    await _fetchExpenses(idUsuario);
     notifyListeners();
   }
 
@@ -77,23 +86,38 @@ class ExpenseProvider extends ChangeNotifier {
     );
   }
 
-  /// Actualizar gasto
+  /// Actualiza un gasto existente.
   Future<bool> updateExpense(ExpenseModel expense) async {
     try {
+      // Actualiza el registro en el servicio.
       await _expenseService.updateExpense(expense);
-      await loadExpenses(expense.idUsuario);
+
+      // Actualiza la lista sin notificaciones intermedias.
+      await _fetchExpenses(expense.idUsuario);
+
+      // Notifica una sola vez al finalizar.
+      notifyListeners();
+
       return true;
     } catch (e) {
+      // Conserva el mensaje del error y notifica el cambio.
       _errorMessage = e.toString();
       notifyListeners();
+
       return false;
     }
   }
 
-  /// Eliminar gasto
+  /// Elimina un gasto existente.
   Future<void> deleteExpense(int idGasto, int idUsuario) async {
+    // Elimina el registro del servicio.
     await _expenseService.deleteExpense(idGasto);
-    await loadExpenses(idUsuario);
+
+    // Actualiza la lista sin utilizar loadExpenses().
+    await _fetchExpenses(idUsuario);
+
+    // Notifica una sola vez al finalizar.
+    notifyListeners();
   }
 
   /// Limpia los gastos almacenados en memoria.
@@ -105,7 +129,7 @@ class ExpenseProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Total gastado durante el período actual.
+  /// Calcula el total gastado durante el período actual.
   ///
   /// Los gastos históricos permanecen almacenados en SQLite,
   /// pero solamente los gastos del mes actual participan
@@ -118,6 +142,7 @@ class ExpenseProvider extends ChangeNotifier {
     for (final expense in _expenses) {
       final fecha = DateTime.parse(expense.fecha);
 
+      // Comprueba si el gasto pertenece al mes actual.
       final esPeriodoActual =
           fecha.year == now.year && fecha.month == now.month;
 

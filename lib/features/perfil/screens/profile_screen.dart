@@ -316,7 +316,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await widget.onUserDataDeleted?.call();
       } catch (e) {
         // La eliminación ya se completó; registra el error de actualización.
-        debugPrint('Error al actualizar la aplicación: $e');
       }
 
       if (!mounted) return;
@@ -840,7 +839,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await widget.onBackupRestored?.call();
       } catch (e) {
         // La restauración ya se completó; informa si falla la actualización visual.
-        debugPrint('Error al actualizar los datos después de restaurar: $e');
       }
 
       if (!mounted) return;

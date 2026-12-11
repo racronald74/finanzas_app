@@ -82,4 +82,27 @@ class ExpenseRepository {
 
     return result.map((item) => ExpenseModel.fromMap(item)).toList();
   }
+
+  /// Obtiene el total de gastos anteriores a una fecha.
+  ///
+  /// La fecha límite no se incluye en el cálculo.
+  Future<double> getExpenseTotalBeforeDate(
+    int idUsuario,
+    String fechaLimite,
+  ) async {
+    final db = await _databaseHelper.database;
+
+    // Calcula directamente el total de gastos en SQLite.
+    final result = await db.rawQuery(
+      '''
+    SELECT COALESCE(SUM(monto), 0) AS total
+    FROM gasto
+    WHERE id_usuario = ?
+      AND fecha < ?
+    ''',
+      [idUsuario, fechaLimite],
+    );
+
+    return (result.first['total'] as num).toDouble();
+  }
 }

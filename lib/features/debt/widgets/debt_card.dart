@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../data/models/debt_model.dart';
 import '../../../shared/helpers/currency_formatter.dart';
+import 'package:iconsax_flutter/iconsax_flutter.dart';
 
 /// Tarjeta reutilizable para mostrar una deuda.
 ///
@@ -123,9 +124,12 @@ class DebtCard extends StatelessWidget {
   Widget _buildHeader(bool highContrast) {
     return Row(
       children: [
+        // Icono representativo de la deuda.
         CircleAvatar(
           radius: 22,
-          backgroundColor: highContrast ? Colors.white : Colors.blue.shade50,
+          backgroundColor: highContrast
+              ? Colors.white
+              : const Color(0xFFE9D9FF),
           child: Container(
             width: 44,
             height: 44,
@@ -136,8 +140,9 @@ class DebtCard extends StatelessWidget {
                   )
                 : null,
             child: Icon(
-              Icons.account_balance_outlined,
-              color: highContrast ? Colors.black : Colors.blue.shade700,
+              _getCreditorIcon(debt.acreedor),
+              color: highContrast ? Colors.black : const Color(0xFF8B3DFF),
+              size: 24,
             ),
           ),
         ),
@@ -152,7 +157,10 @@ class DebtCard extends StatelessWidget {
             ),
           ),
         ),
-        _buildStatus(highContrast),
+        Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: _buildStatus(highContrast),
+        ),
       ],
     );
   }
@@ -212,10 +220,15 @@ class DebtCard extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: _AmountItem(
-            title: 'Capital pendiente',
-            value: CurrencyFormatter.format(debt.saldoPendiente),
-            highContrast: highContrast,
+          child: Padding(
+            // Desplaza la columna ligeramente hacia la izquierda.
+            padding: const EdgeInsets.only(right: 10),
+            child: _AmountItem(
+              title: 'Capital pendiente',
+              value: CurrencyFormatter.format(debt.saldoPendiente),
+              highContrast: highContrast,
+              alignEnd: true,
+            ),
           ),
         ),
       ],
@@ -407,6 +420,42 @@ class DebtCard extends StatelessWidget {
       ],
     );
   }
+
+  // Selecciona el icono según el nombre del acreedor.
+  IconData _getCreditorIcon(String creditor) {
+    final name = creditor.toLowerCase().trim();
+
+    // Identifica bancos y entidades bancarias.
+    if (name.contains('banco') ||
+        name.contains('bank') ||
+        name.contains('bancolombia') ||
+        name.contains('davivienda') ||
+        name.contains('bbva') ||
+        name.contains('scotiabank') ||
+        name.contains('colpatria')) {
+      return Iconsax.bank;
+    }
+
+    // Identifica empresas e instituciones.
+    if (name.contains('cooperativa') ||
+        name.contains('empresa') ||
+        name.contains('entidad') ||
+        name.contains('universidad') ||
+        name.contains('instituto') ||
+        name.contains('fundacion') ||
+        name.contains('fundación') ||
+        name.contains('clinica') ||
+        name.contains('clínica') ||
+        name.contains('hospital') ||
+        name.contains('financiera') ||
+        name.contains('ltda') ||
+        name.contains('s.a.s')) {
+      return Iconsax.buildings;
+    }
+
+    // Si no coincide con los anteriores, se considera una persona.
+    return Iconsax.user;
+  }
 }
 
 /// Componente para mostrar un monto dentro de la tarjeta.
@@ -414,20 +463,25 @@ class _AmountItem extends StatelessWidget {
   final String title;
   final String value;
   final bool highContrast;
+  final bool alignEnd;
 
   const _AmountItem({
     required this.title,
     required this.value,
     required this.highContrast,
+    this.alignEnd = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: alignEnd
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       children: [
         Text(
           title,
+          textAlign: alignEnd ? TextAlign.end : TextAlign.start,
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w400,
@@ -437,6 +491,7 @@ class _AmountItem extends StatelessWidget {
         const SizedBox(height: 3),
         Text(
           value,
+          textAlign: alignEnd ? TextAlign.end : TextAlign.start,
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w600,

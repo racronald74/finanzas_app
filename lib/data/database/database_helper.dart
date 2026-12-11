@@ -133,7 +133,7 @@ class DatabaseHelper {
       )
     ''');
 
-    // Crea la tabla de categorías.
+    // Crea la tabla de categorías con su icono asociado.
     await db.execute('''
       CREATE TABLE IF NOT EXISTS categoria (
         id_categoria INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -141,6 +141,7 @@ class DatabaseHelper {
         tipo TEXT NOT NULL,
         es_sistema INTEGER NOT NULL DEFAULT 0,
         id_usuario INTEGER,
+        icono TEXT NOT NULL DEFAULT 'category',
         FOREIGN KEY (id_usuario)
           REFERENCES usuario(id_usuario)
           ON DELETE CASCADE
@@ -578,6 +579,13 @@ CHECK (
   /// Aplica migraciones para agregar nuevas columnas
   /// a tablas existentes sin perder datos.
   Future<void> _migrateExistingColumns(Database db) async {
+    // Agrega el icono a las categorías existentes sin perder sus datos.
+    await _addColumnIfMissing(
+      db,
+      'categoria',
+      'icono',
+      "TEXT NOT NULL DEFAULT 'category'",
+    );
     await _addColumnIfMissing(db, 'usuario', 'idioma', "TEXT DEFAULT 'es'");
     await _addColumnIfMissing(db, 'usuario', 'tema', "TEXT DEFAULT 'claro'");
     await _addColumnIfMissing(
@@ -866,64 +874,94 @@ CHECK (
     }
   }
 
-  /// Inserta categorías predeterminadas si todavía no existen.
+  /// Inserta las categorías predeterminadas y asigna sus iconos.
+  ///
+  /// Si la categoría ya existe, actualiza únicamente su icono.
+  /// Las categorías personalizadas no se modifican.
   Future<void> _seedSystemCategories(Database db) async {
     const categories = [
-      ('Salario', 'INGRESO'),
-      ('Negocio', 'INGRESO'),
-      ('Freelance', 'INGRESO'),
-      ('Otros', 'INGRESO'),
-      ('Alimentacion', 'GASTO'),
-      ('Transporte', 'GASTO'),
-      ('Salud', 'GASTO'),
-      ('Educacion', 'GASTO'),
-      ('Vivienda', 'GASTO'),
-      ('Entretenimiento', 'GASTO'),
-      ('Servicios publicos', 'GASTO'),
-      ('Internet', 'GASTO'),
-      ('Telefonia movil', 'GASTO'),
-      ('Arriendo', 'GASTO'),
-      ('Administracion', 'GASTO'),
-      ('Tarjeta de credito', 'GASTO'),
-      ('Credito de vivienda', 'GASTO'),
-      ('Credito de vehiculo', 'GASTO'),
-      ('Suscripciones', 'GASTO'),
-      ('Pago de deuda', 'GASTO'),
-      ('Otros', 'GASTO'),
-      ('Fondo de emergencia', 'META'),
-      ('Viaje', 'META'),
-      ('Vivienda', 'META'),
-      ('Vehiculo', 'META'),
-      ('Educacion', 'META'),
-      ('Tecnologia', 'META'),
-      ('Otros', 'META'),
-      ('Servicios publicos', 'OBLIGACION'),
-      ('Internet', 'OBLIGACION'),
-      ('Telefonia movil', 'OBLIGACION'),
-      ('Arriendo', 'OBLIGACION'),
-      ('Administracion', 'OBLIGACION'),
-      ('Tarjeta de credito', 'OBLIGACION'),
-      ('Credito de vivienda', 'OBLIGACION'),
-      ('Credito de vehiculo', 'OBLIGACION'),
-      ('Suscripciones', 'OBLIGACION'),
-      ('Otros', 'OBLIGACION'),
+      // Categorías de ingresos.
+      ('Salario', 'INGRESO', 'payments'),
+      ('Negocio', 'INGRESO', 'store'),
+      ('Freelance', 'INGRESO', 'work'),
+      ('Otros', 'INGRESO', 'category'),
+
+      // Categorías de gastos.
+      ('Alimentacion', 'GASTO', 'restaurant'),
+      ('Transporte', 'GASTO', 'directions_car'),
+      ('Salud', 'GASTO', 'health'),
+      ('Educacion', 'GASTO', 'school'),
+      ('Vivienda', 'GASTO', 'home'),
+      ('Entretenimiento', 'GASTO', 'movie'),
+      ('Servicios publicos', 'GASTO', 'electrical_services'),
+      ('Internet', 'GASTO', 'wifi'),
+      ('Telefonia movil', 'GASTO', 'smartphone'),
+      ('Arriendo', 'GASTO', 'apartment'),
+      ('Administracion', 'GASTO', 'business'),
+      ('Tarjeta de credito', 'GASTO', 'credit_card'),
+      ('Credito de vivienda', 'GASTO', 'home_work'),
+      ('Credito de vehiculo', 'GASTO', 'directions_car'),
+      ('Suscripciones', 'GASTO', 'subscriptions'),
+      ('Pago de deuda', 'GASTO', 'payments'),
+      ('Otros', 'GASTO', 'category'),
+
+      // Categorías de metas.
+      ('Fondo de emergencia', 'META', 'savings'),
+      ('Viaje', 'META', 'flight'),
+      ('Vivienda', 'META', 'home'),
+      ('Vehiculo', 'META', 'directions_car'),
+      ('Educacion', 'META', 'school'),
+      ('Tecnologia', 'META', 'devices'),
+      ('Otros', 'META', 'category'),
+
+      // Categorías de obligaciones.
+      ('Servicios publicos', 'OBLIGACION', 'electrical_services'),
+      ('Internet', 'OBLIGACION', 'wifi'),
+      ('Telefonia movil', 'OBLIGACION', 'smartphone'),
+      ('Arriendo', 'OBLIGACION', 'apartment'),
+      ('Administracion', 'OBLIGACION', 'business'),
+      ('Tarjeta de credito', 'OBLIGACION', 'credit_card'),
+      ('Credito de vivienda', 'OBLIGACION', 'home_work'),
+      ('Credito de vehiculo', 'OBLIGACION', 'directions_car'),
+      ('Suscripciones', 'OBLIGACION', 'subscriptions'),
+      ('Otros', 'OBLIGACION', 'category'),
     ];
 
-    // Verifica e inserta cada categoría predeterminada.
+    // Verifica e inserta o actualiza cada categoría predeterminada.
     for (final category in categories) {
       final exists = await db.query(
         'categoria',
-        where: 'nombre = ? AND tipo = ? AND id_usuario IS NULL',
+        where: '''
+          nombre = ?
+          AND tipo = ?
+          AND id_usuario IS NULL
+          AND es_sistema = 1
+        ''',
         whereArgs: [category.$1, category.$2],
         limit: 1,
       );
 
       if (exists.isEmpty) {
+        // Inserta la categoría con su icono correspondiente.
         await db.insert('categoria', {
           'nombre': category.$1,
           'tipo': category.$2,
           'es_sistema': 1,
+          'icono': category.$3,
         });
+      } else {
+        // Actualiza el icono de las categorías existentes.
+        await db.update(
+          'categoria',
+          {'icono': category.$3},
+          where: '''
+            nombre = ?
+            AND tipo = ?
+            AND id_usuario IS NULL
+            AND es_sistema = 1
+          ''',
+          whereArgs: [category.$1, category.$2],
+        );
       }
     }
   }

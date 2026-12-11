@@ -8,10 +8,18 @@ class SearchFilterField extends StatefulWidget {
   /// Texto orientativo del campo.
   final String hintText;
 
+  // Informa cuando el buscador obtiene o pierde el foco.
+  final ValueChanged<bool>? onFocusChanged;
+
+  // Notifica cada vez que el usuario toca el buscador.
+  final VoidCallback? onTap;
+
   const SearchFilterField({
     super.key,
     required this.onChanged,
     this.hintText = 'Buscar...',
+    this.onFocusChanged,
+    this.onTap,
   });
 
   @override
@@ -22,10 +30,25 @@ class _SearchFilterFieldState extends State<SearchFilterField> {
   // Controla el texto ingresado en el buscador.
   final TextEditingController _controller = TextEditingController();
 
+  // Controla cuándo el usuario activa o abandona el buscador.
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+
+    // Notifica a la pantalla los cambios de foco.
+    _focusNode.addListener(() {
+      widget.onFocusChanged?.call(_focusNode.hasFocus);
+    });
+  }
+
   @override
   void dispose() {
-    // Libera el controlador al cerrar el widget.
+    // Libera los controladores utilizados por el buscador.
     _controller.dispose();
+    _focusNode.dispose();
+
     super.dispose();
   }
 
@@ -45,8 +68,12 @@ class _SearchFilterFieldState extends State<SearchFilterField> {
           ),
         ],
       ),
+      // Campo de búsqueda.
       child: TextField(
         controller: _controller,
+        focusNode: _focusNode,
+        // Notifica cada toque, incluso si el campo ya tiene el foco.
+        onTap: widget.onTap,
         onChanged: (value) {
           setState(() {});
           widget.onChanged(value);

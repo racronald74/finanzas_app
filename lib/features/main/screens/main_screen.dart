@@ -137,62 +137,6 @@ class _MainScreenState extends State<MainScreen> {
     await _refreshDashboard();
   }
 
-  /// Actualiza el resumen del presupuesto para el período actual.
-  Future<void> _refreshExpenses() async {
-    // Obtiene el perfil local de la aplicación.
-    final localProfileProvider = Provider.of<LocalProfileProvider>(
-      context,
-      listen: false,
-    );
-
-    final usuario = localProfileProvider.currentUser;
-
-    if (usuario == null) return;
-
-    final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
-
-    final expenseProvider = Provider.of<ExpenseProvider>(
-      context,
-      listen: false,
-    );
-
-    final budgetProvider = Provider.of<BudgetProvider>(context, listen: false);
-
-    await incomeProvider.loadIncomeData(usuario.idUsuario!);
-    await expenseProvider.loadExpenses(usuario.idUsuario!);
-
-    final now = DateTime.now();
-
-    final currentPeriodStart = DateTime(now.year, now.month, 1);
-
-    // Define el final del período actual.
-    final currentPeriodEnd = DateTime(now.year, now.month + 1, 1);
-
-    // Consulta los ingresos fijos realmente confirmados.
-    final fixedIncome = await incomeProvider.getFixedIncomeTotalByPeriod(
-      usuario.idUsuario!,
-      currentPeriodStart.toIso8601String(),
-      currentPeriodEnd.toIso8601String(),
-    );
-
-    final initialBalance = await budgetProvider.calculateInitialBalance(
-      idUsuario: usuario.idUsuario!,
-      currentPeriodStart: currentPeriodStart,
-      registrationDate: DateTime.parse(usuario.fechaRegistro),
-    );
-
-    if (!mounted) return;
-
-    budgetProvider.updateBudget(
-      initialBalance: initialBalance,
-      // Utiliza únicamente los ingresos fijos recibidos.
-      fixedIncome: fixedIncome,
-      additionalIncome: incomeProvider.currentMonthAdditionalIncome,
-      totalExpenses: expenseProvider.totalExpenses,
-      totalSavings: 0,
-    );
-  }
-
   /// Actualiza la información financiera del Dashboard.
   Future<void> _refreshDashboard() async {
     // Obtiene el perfil local de la aplicación.
@@ -283,6 +227,14 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   int _selectedIndex = 0;
+
+  // Controla qué pestañas ya fueron inicializadas.
+  final List<bool> _initializedTabs = [
+    true, // Dashboard: se carga al iniciar.
+    false, // Ingresos: se carga al visitarlo.
+    false, // Gastos: se carga al visitarlo.
+    false, // Metas: se carga al visitarlo.
+  ];
 
   /// Indica si dentro de la sección Más
   /// se está mostrando Obligaciones.
@@ -398,7 +350,17 @@ class _MainScreenState extends State<MainScreen> {
       body: IndexedStack(
         index: _selectedIndex,
         children: [
-          ..._tabs.take(4).map((tab) => tab.screen),
+          ..._tabs.take(4).toList().asMap().entries.map((entry) {
+            final index = entry.key;
+            final tab = entry.value;
+
+            // Construye la pantalla únicamente cuando ya fue visitada.
+            if (!_initializedTabs[index]) {
+              return const SizedBox.shrink();
+            }
+
+            return tab.screen;
+          }),
 
           _showObligations
               ? ObligationsScreen(
@@ -445,6 +407,11 @@ class _MainScreenState extends State<MainScreen> {
           setState(() {
             _selectedIndex = index;
 
+            // Inicializa la pestaña cuando el usuario la visita por primera vez.
+            if (index < 4) {
+              _initializedTabs[index] = true;
+            }
+
             // Al volver a Más, mostrar nuevamente MoreScreen.
             if (index == 4) {
               _showObligations = false;
@@ -457,15 +424,20 @@ class _MainScreenState extends State<MainScreen> {
 
           switch (index) {
             case 0:
-              _refreshDashboard();
+              // El Dashboard conserva los datos que ya tiene cargados.
               break;
 
             case 1:
-              _refreshIncomes();
+              // IncomesScreen realiza su carga al inicializarse.
               break;
 
             case 2:
-              _refreshExpenses();
+              // ExpensesScreen realiza la carga inicial al construirse.
+              // Los datos se actualizan desde los providers después de cada operación.
+              break;
+
+            case 3:
+              // GoalsScreen realiza su carga al inicializarse.
               break;
           }
         },

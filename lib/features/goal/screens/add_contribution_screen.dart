@@ -12,11 +12,9 @@ import 'package:provider/provider.dart';
 import '../../../data/models/contribution_model.dart';
 import '../../../providers/contribution_provider.dart';
 
-/// Pantalla para registrar un nuevo aporte a una meta.
-///
-/// En esta primera versión se implementa la estructura visual
-/// y los campos del formulario. La lógica para guardar el aporte
-/// se conectará posteriormente con ContributionProvider.
+/// Pantalla para registrar aportes a una meta de ahorro.
+/// Permite ingresar el monto, la fecha y el método del aporte.
+/// Los datos se guardan mediante ContributionProvider en SQLite.
 class AddContributionScreen extends StatefulWidget {
   const AddContributionScreen({super.key, required this.goal});
 
@@ -160,10 +158,10 @@ class _AddContributionScreenState extends State<AddContributionScreen> {
                     const SizedBox(height: 24),
 
                     // ============================================
-                    // Método del aporte
+                    // Método aporte
                     // ============================================
                     const Text(
-                      'Método del aporte',
+                      'Método aporte',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
@@ -196,7 +194,7 @@ class _AddContributionScreenState extends State<AddContributionScreen> {
                     CustomTextField(
                       controller: _dateController,
                       label: 'Fecha del aporte',
-                      hintText: 'Seleccione una fecha',
+                      hintText: 'Selecciona una fecha',
                       readOnly: true,
                       onTap: _selectDate,
                       prefixIcon: const Icon(Icons.calendar_today_outlined),
@@ -270,7 +268,9 @@ class _AddContributionScreenState extends State<AddContributionScreen> {
     // El monto del aporte debe ser mayor que cero.
     if (amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ingresa un monto de aporte válido.')),
+        const SnackBar(
+          content: Text('Ingresa un monto válido para el aporte.'),
+        ),
       );
 
       return;
@@ -449,7 +449,7 @@ class _ContributionImpactCard extends StatelessWidget {
             const Divider(height: 24),
 
             _ImpactRow(
-              label: 'Nuevo acumulado',
+              label: 'Nuevo monto acumulado',
               value: CurrencyFormatter.format(newAmount),
               valueColor: AppColors.primary,
             ),

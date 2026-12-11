@@ -9,6 +9,7 @@ import '../../../shared/helpers/currency_formatter.dart';
 import 'register_debt_payment_screen.dart';
 import 'create_debt_screen.dart';
 import 'register_extraordinary_payment_screen.dart';
+import 'package:iconsax_flutter/iconsax_flutter.dart';
 
 /// Pantalla que muestra el detalle de una deuda y su historial de pagos.
 class DebtDetailScreen extends StatefulWidget {
@@ -22,6 +23,9 @@ class DebtDetailScreen extends StatefulWidget {
 
 class _DebtDetailScreenState extends State<DebtDetailScreen> {
   late DebtModel _debt;
+
+  // Indica si se realizaron cambios en la deuda.
+  bool _hasChanges = false;
 
   /// Detecta si está activo el alto contraste.
   bool get _highContrast =>
@@ -114,6 +118,10 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
     return Scaffold(
       backgroundColor: _highContrast ? Colors.white : const Color(0xFFF5F8FC),
       appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: _closeDetail,
+        ),
         title: const Text(
           'Detalle de deuda',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
@@ -205,10 +213,10 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
               radius: 25,
               backgroundColor: _highContrast
                   ? Colors.white
-                  : Colors.blue.shade50,
+                  : const Color(0xFFE9D9FF),
               child: Icon(
-                Icons.account_balance_outlined,
-                color: _highContrast ? Colors.black : Colors.blue.shade700,
+                _getCreditorIcon(widget.debt.acreedor),
+                color: _highContrast ? Colors.black : const Color(0xFF8B3DFF),
                 size: 27,
               ),
             ),
@@ -652,6 +660,11 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
           // Actualiza el saldo y el historial después del registro.
           if (registered == true && mounted) {
             await _loadDetails();
+
+            // Informa que la deuda tuvo cambios.
+            setState(() {
+              _hasChanges = true;
+            });
           }
         },
         icon: const Icon(Icons.add_card),
@@ -691,6 +704,11 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
           // Actualiza la deuda y el historial después del registro.
           if (registered == true && mounted) {
             await _loadDetails();
+
+            // Informa que la deuda tuvo cambios.
+            setState(() {
+              _hasChanges = true;
+            });
           }
         },
         icon: const Icon(Icons.trending_down),
@@ -717,13 +735,26 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
 
   /// Abre el formulario para editar la deuda actual.
   Future<void> _editDebt() async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => CreateDebtScreen(debt: _debt)));
+    final result = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => CreateDebtScreen(debt: _debt)),
+    );
 
-    if (mounted) {
+    if (!mounted) return;
+
+    if (result == true) {
       await _loadDetails();
+
+      if (!mounted) return;
+
+      setState(() {
+        _hasChanges = true;
+      });
     }
+  }
+
+  /// Cierra el detalle e informa si hubo modificaciones.
+  void _closeDetail() {
+    Navigator.of(context).pop(_hasChanges);
   }
 
   /// Solicita confirmación antes de eliminar la deuda.
@@ -783,5 +814,41 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
         ),
       );
     }
+  }
+
+  // Selecciona el icono según el nombre del acreedor.
+  IconData _getCreditorIcon(String creditor) {
+    final name = creditor.toLowerCase().trim();
+
+    // Identifica bancos y entidades bancarias.
+    if (name.contains('banco') ||
+        name.contains('bank') ||
+        name.contains('bancolombia') ||
+        name.contains('davivienda') ||
+        name.contains('bbva') ||
+        name.contains('scotiabank') ||
+        name.contains('colpatria')) {
+      return Iconsax.bank;
+    }
+
+    // Identifica empresas e instituciones.
+    if (name.contains('cooperativa') ||
+        name.contains('empresa') ||
+        name.contains('entidad') ||
+        name.contains('universidad') ||
+        name.contains('instituto') ||
+        name.contains('fundacion') ||
+        name.contains('fundación') ||
+        name.contains('clinica') ||
+        name.contains('clínica') ||
+        name.contains('hospital') ||
+        name.contains('financiera') ||
+        name.contains('ltda') ||
+        name.contains('s.a.s')) {
+      return Iconsax.buildings;
+    }
+
+    // Por defecto, identifica al acreedor como una persona.
+    return Iconsax.user;
   }
 }

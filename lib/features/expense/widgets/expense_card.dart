@@ -20,12 +20,16 @@ class ExpenseCard extends StatelessWidget {
   const ExpenseCard({
     super.key,
     required this.expense,
+    required this.categoryIcon,
     this.onEdit,
     this.onDelete,
   });
 
   /// Información del gasto.
   final ExpenseModel expense;
+
+  // Icono Iconsax correspondiente a la categoría del gasto.
+  final IconData categoryIcon;
 
   /// Acción que se ejecuta al presionar el botón editar.
   final VoidCallback? onEdit;
@@ -127,7 +131,7 @@ class ExpenseCard extends StatelessWidget {
             CircleAvatar(
               radius: 26,
               backgroundColor: highContrast ? Colors.white : null,
-              child: Icon(Iconsax.shopping_cart, size: 26, color: primaryColor),
+              child: Icon(categoryIcon, size: 26, color: primaryColor),
             ),
             const SizedBox(width: 16),
 

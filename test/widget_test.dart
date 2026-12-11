@@ -20,6 +20,7 @@ import 'package:finanzas_app/providers/obligation_provider.dart';
 import 'package:finanzas_app/providers/debt_provider.dart';
 import 'package:finanzas_app/providers/report_provider.dart';
 import 'package:finanzas_app/providers/notification_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 // Simula el perfil local sin acceder a SQLite ni a servicios nativos.
 class FakeLocalProfileProvider extends LocalProfileProvider {
@@ -34,6 +35,13 @@ class FakeLocalProfileProvider extends LocalProfileProvider {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  // Inicializa SQLite FFI para permitir el acceso a la base de datos
+  // durante las pruebas automatizadas.
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
 
   test('PasswordHasher stores a hash and verifies the original password', () {
     const password = 'contrasena-segura';

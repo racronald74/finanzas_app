@@ -11,6 +11,8 @@ import '../repositories/obligation_repository.dart';
 import '../models/projected_commitment_model.dart';
 
 import '../repositories/amortization_schedule_repository.dart';
+import 'package:finanzas_app/data/models/debt_model.dart';
+import 'package:finanzas_app/data/repositories/debt_repository.dart';
 
 /// Servicio encargado de generar los ciclos del flujo de caja proyectado.
 class ProjectedCashFlowService {
@@ -20,22 +22,29 @@ class ProjectedCashFlowService {
 
   final ObligationRepository _obligationRepository;
   final AmortizationScheduleRepository _amortizationRepository;
+  // Repositorio encargado de consultar los datos de las deudas.
+  final DebtRepository _debtRepository;
 
+  // Servicio encargado de calcular las fechas de ingresos fijos.
   late final FixedIncomeService _fixedIncomeService;
 
+  // Constructor con repositorios inyectables para facilitar las pruebas.
   ProjectedCashFlowService({
     FixedIncomeRepository? fixedIncomeRepository,
     IncomeRepository? incomeRepository,
     ExpenseRepository? expenseRepository,
     ObligationRepository? obligationRepository,
     AmortizationScheduleRepository? amortizationRepository,
+    DebtRepository? debtRepository,
   }) : _fixedIncomeRepository =
            fixedIncomeRepository ?? FixedIncomeRepository(),
        _incomeRepository = incomeRepository ?? IncomeRepository(),
        _expenseRepository = expenseRepository ?? ExpenseRepository(),
        _obligationRepository = obligationRepository ?? ObligationRepository(),
        _amortizationRepository =
-           amortizationRepository ?? AmortizationScheduleRepository() {
+           amortizationRepository ?? AmortizationScheduleRepository(),
+       _debtRepository = debtRepository ?? DebtRepository() {
+    // Inicializa el servicio de ingresos fijos con el repositorio correspondiente.
     _fixedIncomeService = FixedIncomeService(
       repository: _fixedIncomeRepository,
     );
@@ -215,6 +224,17 @@ class ProjectedCashFlowService {
       idUsuario,
     );
 
+    // Consultar las deudas para relacionar cada cuota con su acreedor.
+    final debts = installments.isEmpty
+        ? <DebtModel>[]
+        : await _debtRepository.getDebtsByUser(idUsuario);
+
+    // Crear una relación entre el identificador de la deuda y su acreedor.
+    final debtNames = <int, String>{
+      for (final debt in debts)
+        if (debt.idDeuda != null) debt.idDeuda!: debt.acreedor,
+    };
+
     // Almacena los compromisos individuales de cada ciclo.
     final commitmentsByCycle = List.generate(
       cycles.length,
@@ -301,11 +321,19 @@ class ProjectedCashFlowService {
 
       if (dueDate == null) continue;
 
+      // Obtiene el nombre del acreedor asociado a la cuota.
+      final creditorName = debtNames[installment.idDeuda];
+
+      // Utiliza el nombre del acreedor o el identificador como respaldo.
+      final description = creditorName != null && creditorName.trim().isNotEmpty
+          ? 'Cuota ${installment.numeroCuota} - ${creditorName.trim()}'
+          : 'Cuota ${installment.numeroCuota} - Deuda ${installment.idDeuda}';
+
+      // Agrega la cuota como compromiso del ciclo correspondiente.
       assignCommitment(
         sourceId: installmentId,
         sourceType: 'CUOTA_DEUDA',
-        description:
-            'Cuota ${installment.numeroCuota} - Deuda ${installment.idDeuda}',
+        description: description,
         amount: pendingAmount,
         dueDate: _dateOnly(dueDate),
       );

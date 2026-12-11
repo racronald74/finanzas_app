@@ -739,7 +739,7 @@ class _SavingsInformationCard extends StatelessWidget {
         Expanded(
           child: _InformationItem(
             icon: Icons.bar_chart,
-            title: 'Promedio ahorro',
+            title: 'Promedio de ahorro',
             value: averageMonthly == null
                 ? 'Sin datos'
                 : CurrencyFormatter.format(averageMonthly!),

@@ -16,6 +16,17 @@ import '../../../shared/widgets/app_background.dart';
 import '../../../data/models/projected_cycle_model.dart';
 import '../../../shared/widgets/search_filter_field.dart';
 
+// Servicio para consultar las categorías financieras.
+import '../../../data/services/category_service.dart';
+
+// Catálogo de iconos Iconsax para los historiales.
+import '../../../shared/constants/category_iconsax.dart';
+
+// Proveedores necesarios para actualizar el Dashboard.
+import '../../../features/dashboard/providers/dashboard_provider.dart';
+import '../../../providers/goal_provider.dart';
+import '../../../providers/debt_provider.dart';
+
 /// Pantalla principal del módulo Obligaciones.
 class ObligationsScreen extends StatefulWidget {
   final VoidCallback? onBackPressed;
@@ -34,6 +45,12 @@ class ObligationsScreen extends StatefulWidget {
 }
 
 class _ObligationsScreenState extends State<ObligationsScreen> {
+  // Controla el desplazamiento del contenido de la pantalla.
+  final ScrollController _screenScrollController = ScrollController();
+
+  // Identifica la posición del campo de búsqueda.
+  final GlobalKey _searchFieldKey = GlobalKey();
+
   /// Filtro seleccionado actualmente.
   String _filtroSeleccionado = 'Todas';
 
@@ -46,6 +63,27 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
   /// Detecta si está activo el tema de alto contraste.
   bool _isHighContrast(BuildContext context) {
     return Theme.of(context).colorScheme.primary == const Color(0xFF003B8E);
+  }
+
+  /// Relaciona el identificador de cada categoría con su icono.
+  Map<int, String> _categoryIconKeys = {};
+
+  /// Carga las categorías de obligaciones desde SQLite.
+  Future<void> _loadCategoryIcons() async {
+    final categories = await CategoryService().getCategoriesByType(
+      'OBLIGACION',
+    );
+
+    if (!mounted) return;
+
+    setState(() {
+      // Relaciona cada categoría con su clave de icono.
+      _categoryIconKeys = {
+        for (final category in categories)
+          if (category.idCategoria != null)
+            category.idCategoria!: category.icono,
+      };
+    });
   }
 
   /// Obtiene las obligaciones correspondientes al período actual.
@@ -90,6 +128,11 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
 
     // Verifica que exista un perfil local válido.
     if (usuario == null || usuario.idUsuario == null) return;
+
+    // Carga los iconos de las categorías de obligaciones.
+    await _loadCategoryIcons();
+
+    if (!mounted) return;
 
     await obligationProvider.loadObligations(usuario.idUsuario!);
 
@@ -591,9 +634,9 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                             ),
                           );
 
-                          // Actualiza la información si hubo modificaciones.
                           if (result == true && mounted) {
                             await _loadObligations();
+                            await _refreshDashboard();
                           }
                         },
                   child: Text(
@@ -766,6 +809,9 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
                             totalExpenses: expenseProvider.totalExpenses,
                             totalSavings: 0,
                           );
+
+                          // Actualiza el resumen financiero del Dashboard.
+                          await _refreshDashboard();
                         },
 
                   // Etiqueta del estado.
@@ -810,49 +856,34 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
     );
   }
 
-  /// Icono visual asociado a la obligación.
+  /// Construye el icono de la obligación según su categoría.
   Widget _buildObligationIcon(ObligationModel obligation) {
     final bool highContrast = _isHighContrast(context);
 
-    IconData icon = Icons.receipt_long_outlined;
-    Color background = const Color(0xFFE8E8E8);
-    Color color = Colors.grey;
+    // Obtiene la clave del icono correspondiente a la categoría.
+    final String? iconKey = _categoryIconKeys[obligation.idCategoria];
 
-    final nombre = obligation.nombre.toLowerCase();
-
-    if (nombre.contains('arriendo')) {
-      icon = Icons.home_outlined;
-      background = const Color(0xFFD7ECFF);
-      color = const Color(0xFF2196F3);
-    } else if (nombre.contains('luz')) {
-      icon = Icons.lightbulb_outline;
-      background = const Color(0xFFFFEFCB);
-      color = const Color(0xFFFFB52E);
-    } else if (nombre.contains('agua')) {
-      icon = Icons.water_drop_outlined;
-      background = const Color(0xFFD7ECFF);
-      color = const Color(0xFF2196F3);
-    } else if (nombre.contains('colegio')) {
-      icon = Icons.school_outlined;
-      background = const Color(0xFFD7F3E5);
-      color = const Color(0xFF16B86A);
-    } else if (nombre.contains('tarjeta')) {
-      icon = Icons.credit_card_outlined;
-      background = const Color(0xFFE9D9FF);
-      color = const Color(0xFF8B3DFF);
-    }
+    // Resuelve el icono mediante el catálogo Iconsax.
+    final IconData icon = CategoryIconsax.getIcon(iconKey);
 
     return Container(
       width: 34,
       height: 34,
       decoration: BoxDecoration(
-        color: highContrast ? Colors.white : background,
+        // Conserva el diseño circular de las tarjetas.
+        color: highContrast ? Colors.white : const Color(0xFFFFE8CC),
         shape: BoxShape.circle,
         border: highContrast
             ? Border.all(color: Colors.black, width: 1.5)
             : null,
       ),
-      child: Icon(icon, size: 20, color: highContrast ? Colors.black : color),
+      child: Icon(
+        icon,
+        size: 20,
+        color: highContrast
+            ? Colors.black
+            : const Color.fromARGB(255, 238, 160, 70),
+      ),
     );
   }
 
@@ -912,6 +943,9 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
 
     final bool highContrast = _isHighContrast(context);
 
+    // Detecta si el teclado está visible.
+    final bool isKeyboardVisible = MediaQuery.of(context).viewInsets.bottom > 0;
+
     // Aplica primero el filtro seleccionado.
     final filteredObligations = _filterObligations(
       obligationProvider.obligations,
@@ -942,10 +976,245 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
             return coincideNombre || coincideMonto;
           }).toList();
 
+    // Construye la parte superior de la pantalla.
+    final topSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Selector de sección.
+        Row(
+          children: [
+            _buildSectionButton('Obligaciones'),
+            const SizedBox(width: 8),
+            _buildSectionButton('Flujo de caja'),
+          ],
+        ),
+
+        const SizedBox(height: 12),
+
+        // Resumen financiero.
+        Row(
+          children: [
+            _buildSummaryCard(
+              icon: Icons.account_balance_outlined,
+              iconColor: const Color(0xFF2196F3),
+              iconBackground: const Color(0xFFD7ECFF),
+              title: 'Total comprometido',
+              value: CurrencyFormatter.format(
+                obligationProvider.totalCommitted,
+              ),
+              valueColor: AppColors.primary,
+            ),
+            const SizedBox(width: 10),
+            _buildSummaryCard(
+              icon: Icons.calendar_month_outlined,
+              iconColor: const Color(0xFF16B86A),
+              iconBackground: const Color(0xFFD7F3E5),
+              title: 'Disponible proyectado',
+              value: currentCycle == null
+                  ? 'No disponible'
+                  : CurrencyFormatter.format(currentCycle.projectedAvailable),
+              valueColor:
+                  currentCycle != null && currentCycle.projectedAvailable < 0
+                  ? Colors.red
+                  : const Color(0xFF16B86A),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 12),
+
+        // Filtros y buscador de obligaciones.
+        if (_seccionSeleccionada == 'Obligaciones') ...[
+          Row(
+            children: [
+              _buildFilterButton('Todas'),
+              const SizedBox(width: 6),
+              _buildFilterButton('Fijas'),
+              const SizedBox(width: 6),
+              _buildFilterButton('Variables'),
+              const SizedBox(width: 6),
+              _buildFilterButton('Pagadas'),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Buscador que se desplaza cuando aparece el teclado.
+          SearchFilterField(
+            key: _searchFieldKey,
+            hintText: 'Buscar obligación por nombre o monto',
+            onChanged: (value) {
+              setState(() {
+                _searchQuery = value;
+              });
+            },
+            onFocusChanged: (hasFocus) {
+              if (hasFocus) {
+                _scrollToSearchField();
+              }
+            },
+            onTap: _scrollToSearchField,
+          ),
+        ],
+      ],
+    );
+
+    // Construye el contenido del historial o del flujo de caja.
+    final resultsSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_seccionSeleccionada == 'Obligaciones') ...[
+          // Encabezado del historial.
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Lista de obligaciones',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                ),
+                Text(
+                  '${obligations.length} obligaciones',
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+
+          // Historial de obligaciones.
+          if (obligations.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+              child: Column(
+                children: [
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      color: highContrast
+                          ? Colors.white
+                          : const Color(0xFFD7F3E5),
+                      shape: BoxShape.circle,
+                      border: highContrast
+                          ? Border.all(color: Colors.black, width: 1.5)
+                          : null,
+                    ),
+                    child: Icon(
+                      Icons.calendar_month_outlined,
+                      size: 32,
+                      color: highContrast
+                          ? Colors.black
+                          : const Color(0xFF16B86A),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    _searchQuery.trim().isNotEmpty
+                        ? 'No se encontraron obligaciones con esa búsqueda'
+                        : 'No tienes obligaciones registradas',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: highContrast
+                          ? Colors.black
+                          : const Color(0xFF303030),
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    'Registra tus obligaciones mensuales para '
+                    'llevar un mejor control de tus pagos.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.3,
+                      color: highContrast
+                          ? Colors.black
+                          : const Color(0xFF666666),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...obligations.map(
+              (obligation) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _buildObligationCard(obligation),
+              ),
+            ),
+        ],
+
+        // Información del flujo de caja proyectado.
+        if (_seccionSeleccionada == 'Flujo de caja') ...[
+          if (obligationProvider.isLoadingProjectedCycles)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (projectedCycles.isNotEmpty)
+            ...projectedCycles.map(
+              (cycle) => _buildProjectedCycleCard(cycle, highContrast),
+            )
+          else
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(
+                child: Text(
+                  'No hay información de flujo de caja disponible.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
+
+    // Botón para registrar una nueva obligación.
+    final registerButton = SizedBox(
+      width: double.infinity,
+      height: 48,
+      child: ElevatedButton.icon(
+        onPressed: () async {
+          final result = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute(builder: (_) => const AddObligationScreen()),
+          );
+
+          if (result == true && mounted) {
+            await _loadObligations();
+            await _refreshDashboard();
+          }
+        },
+        icon: const Icon(Icons.add),
+        label: const Text(
+          'Registrar nueva obligación',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Theme.of(context).colorScheme.primary,
+          foregroundColor: Colors.white,
+          elevation: highContrast ? 0 : 2,
+          side: highContrast
+              ? const BorderSide(color: Colors.black, width: 1.5)
+              : BorderSide.none,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+    );
+
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       body: Column(
         children: [
-          // Encabezado reutilizado de la aplicación.
+          // Encabezado principal: siempre permanece fijo.
           AppHeader(
             title: 'Obligaciones',
             showAvatar: true,
@@ -954,292 +1223,47 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
             onNotificationPressed: widget.onNotificationPressed,
           ),
 
-          // Contenido principal.
           Expanded(
             child: AppBackground(
-              child: Column(
-                children: [
-                  // Contenido fijo: resumen y filtros.
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    child: Column(
-                      children: [
-                        // Selector entre las dos secciones principales.
-                        Row(
-                          children: [
-                            _buildSectionButton('Obligaciones'),
-                            const SizedBox(width: 8),
-                            _buildSectionButton('Flujo de caja'),
-                          ],
-                        ),
+              child: isKeyboardVisible
+                  // Modo búsqueda: todo el contenido puede desplazarse.
+                  ? SingleChildScrollView(
+                      controller: _screenScrollController,
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          topSection,
+                          const SizedBox(height: 10),
+                          resultsSection,
+                          const SizedBox(height: 12),
+                        ],
+                      ),
+                    )
+                  // Modo normal: parte superior y botón fijos.
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                      child: Column(
+                        children: [
+                          // Parte superior fija.
+                          topSection,
 
-                        const SizedBox(height: 12),
+                          const SizedBox(height: 10),
 
-                        // Tarjetas principales del resumen financiero.
-                        Row(
-                          children: [
-                            _buildSummaryCard(
-                              icon: Icons.account_balance_outlined,
-                              iconColor: const Color(0xFF2196F3),
-                              iconBackground: const Color(0xFFD7ECFF),
-                              title: 'Total comprometido',
-                              value: CurrencyFormatter.format(
-                                obligationProvider.totalCommitted,
-                              ),
-                              valueColor: AppColors.primary,
-                            ),
-                            const SizedBox(width: 10),
-                            _buildSummaryCard(
-                              icon: Icons.calendar_month_outlined,
-                              iconColor: const Color(0xFF16B86A),
-                              iconBackground: const Color(0xFFD7F3E5),
-                              title: 'Disponible proyectado',
-                              value: currentCycle == null
-                                  ? 'No disponible'
-                                  : CurrencyFormatter.format(
-                                      currentCycle.projectedAvailable,
-                                    ),
-                              valueColor:
-                                  currentCycle != null &&
-                                      currentCycle.projectedAvailable < 0
-                                  ? Colors.red
-                                  : const Color(0xFF16B86A),
-                            ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // Filtros y búsqueda de obligaciones.
-                        if (_seccionSeleccionada == 'Obligaciones') ...[
-                          Row(
-                            children: [
-                              _buildFilterButton('Todas'),
-                              const SizedBox(width: 6),
-                              _buildFilterButton('Fijas'),
-                              const SizedBox(width: 6),
-                              _buildFilterButton('Variables'),
-                              const SizedBox(width: 6),
-                              _buildFilterButton('Pagadas'),
-                            ],
+                          // Solo el historial puede desplazarse.
+                          Expanded(
+                            child: SingleChildScrollView(child: resultsSection),
                           ),
 
                           const SizedBox(height: 12),
 
-                          // Buscador reutilizable.
-                          SearchFilterField(
-                            hintText: 'Buscar obligación por nombre o monto',
-                            onChanged: (value) {
-                              setState(() {
-                                _searchQuery = value;
-                              });
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  // Contenido de la sección seleccionada.
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Encabezado del listado de obligaciones.
-                          if (_seccionSeleccionada == 'Obligaciones') ...[
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                top: 8,
-                                bottom: 12,
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  const Text(
-                                    'Lista de obligaciones',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.black87,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${obligations.length} obligaciones',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.black54,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                          // Muestra el flujo de caja proyectado.
-                          if (_seccionSeleccionada == 'Flujo de caja') ...[
-                            if (obligationProvider.isLoadingProjectedCycles)
-                              const Padding(
-                                padding: EdgeInsets.all(20),
-                                child: Center(
-                                  child: CircularProgressIndicator(),
-                                ),
-                              )
-                            else if (projectedCycles.isNotEmpty)
-                              ...projectedCycles.map(
-                                (cycle) => _buildProjectedCycleCard(
-                                  cycle,
-                                  highContrast,
-                                ),
-                              )
-                            else
-                              const Padding(
-                                padding: EdgeInsets.all(20),
-                                child: Center(
-                                  child: Text(
-                                    'No hay información de flujo de caja disponible.',
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                              ),
-                          ],
-
-                          // Muestra el historial de obligaciones.
-                          if (_seccionSeleccionada == 'Obligaciones') ...[
-                            if (obligations.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                  vertical: 28,
-                                ),
-                                child: Column(
-                                  children: [
-                                    Container(
-                                      width: 64,
-                                      height: 64,
-                                      decoration: BoxDecoration(
-                                        color: highContrast
-                                            ? Colors.white
-                                            : const Color(0xFFD7F3E5),
-                                        shape: BoxShape.circle,
-                                        border: highContrast
-                                            ? Border.all(
-                                                color: Colors.black,
-                                                width: 1.5,
-                                              )
-                                            : null,
-                                      ),
-                                      child: Icon(
-                                        Icons.calendar_month_outlined,
-                                        size: 32,
-                                        color: highContrast
-                                            ? Colors.black
-                                            : const Color(0xFF16B86A),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    Text(
-                                      _searchQuery.trim().isNotEmpty
-                                          ? 'No se encontraron obligaciones con esa búsqueda'
-                                          : 'No tienes obligaciones registradas',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600,
-                                        color: highContrast
-                                            ? Colors.black
-                                            : const Color(0xFF303030),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 7),
-                                    Text(
-                                      'Registra tus obligaciones mensuales para '
-                                      'llevar un mejor control de tus pagos.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        height: 1.3,
-                                        color: highContrast
-                                            ? Colors.black
-                                            : const Color(0xFF666666),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            else
-                              Column(
-                                children: obligations.map((obligation) {
-                                  // Separa visualmente cada tarjeta del listado.
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: _buildObligationCard(obligation),
-                                  );
-                                }).toList(),
-                              ),
-                          ],
+                          // Botón fijo en la parte inferior.
+                          registerButton,
                         ],
                       ),
                     ),
-                  ),
-
-                  // Botón fijo para registrar una nueva obligación.
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton.icon(
-                        onPressed: () async {
-                          // Abre el formulario y espera el resultado del registro.
-                          final result = await Navigator.push<bool>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const AddObligationScreen(),
-                            ),
-                          );
-
-                          // Actualiza la información cuando se registra una obligación.
-                          if (result == true && mounted) {
-                            await _loadObligations();
-                          }
-                        },
-                        icon: const Icon(Icons.add),
-                        label: const Text(
-                          'Registrar nueva obligación',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.primary,
-                          foregroundColor: Colors.white,
-                          elevation: highContrast ? 0 : 2,
-                          side: highContrast
-                              ? const BorderSide(
-                                  color: Colors.black,
-                                  width: 1.5,
-                                )
-                              : BorderSide.none,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
-
-          const SizedBox(height: 12),
         ],
       ),
     );
@@ -1294,5 +1318,85 @@ class _ObligationsScreenState extends State<ObligationsScreen> {
     );
 
     return confirmed ?? false;
+  }
+
+  /// Actualiza el resumen financiero del Dashboard.
+  Future<void> _refreshDashboard() async {
+    // Obtiene los proveedores antes de iniciar operaciones asíncronas.
+    final localProfileProvider = context.read<LocalProfileProvider>();
+    final dashboardProvider = context.read<DashboardProvider>();
+    final incomeProvider = context.read<IncomeProvider>();
+    final expenseProvider = context.read<ExpenseProvider>();
+    final budgetProvider = context.read<BudgetProvider>();
+    final goalProvider = context.read<GoalProvider>();
+    final obligationProvider = context.read<ObligationProvider>();
+    final debtProvider = context.read<DebtProvider>();
+
+    // Obtiene el perfil del usuario actual.
+    final usuario = localProfileProvider.currentUser;
+
+    if (usuario == null || usuario.idUsuario == null) return;
+
+    final now = DateTime.now();
+
+    // Consulta los ingresos fijos del período actual.
+    final fixedIncome = await incomeProvider.getFixedIncomeTotalByPeriod(
+      usuario.idUsuario!,
+      DateTime(now.year, now.month, 1).toIso8601String(),
+      DateTime(now.year, now.month + 1, 1).toIso8601String(),
+    );
+
+    if (!mounted) return;
+
+    // Actualiza el resumen financiero del Dashboard.
+    await dashboardProvider.loadDashboard(
+      idUsuario: usuario.idUsuario!,
+      registrationDate: DateTime.parse(usuario.fechaRegistro),
+      fixedIncome: fixedIncome,
+      budgetProvider: budgetProvider,
+      incomeProvider: incomeProvider,
+      expenseProvider: expenseProvider,
+      goalProvider: goalProvider,
+      obligationProvider: obligationProvider,
+      debtProvider: debtProvider,
+    );
+  }
+
+  /// Desplaza automáticamente el buscador cuando aparece el teclado.
+  void _scrollToSearchField() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+
+      // Espera a que el teclado termine de aparecer.
+      await Future.delayed(const Duration(milliseconds: 300));
+
+      if (!mounted) return;
+
+      // Obtiene el contexto actual del buscador.
+      final searchContext = _searchFieldKey.currentContext;
+
+      // Comprueba que el contexto siga disponible.
+      if (searchContext == null || !searchContext.mounted) {
+        return;
+      }
+
+      if (!_screenScrollController.hasClients) return;
+
+      // Desplaza automáticamente el buscador hacia arriba.
+      await Scrollable.ensureVisible(
+        searchContext,
+        alignment: 0,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    // Libera el controlador de desplazamiento.
+    _screenScrollController.dispose();
+
+    super.dispose();
   }
 }

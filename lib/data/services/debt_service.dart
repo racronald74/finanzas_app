@@ -17,6 +17,9 @@ import '../../../data/services/notification_service.dart';
 /// Coordina las operaciones entre los repositorios y aplica
 /// las reglas de negocio definidas para el módulo.
 class DebtService {
+  /// Permite inyectar un servicio de notificaciones durante las pruebas.
+  DebtService({NotificationService? notificationService})
+    : _notificationService = notificationService ?? NotificationService();
   final DebtRepository _debtRepository = DebtRepository();
   final AmortizationScheduleRepository _scheduleRepository =
       AmortizationScheduleRepository();
@@ -28,7 +31,7 @@ class DebtService {
       DebtAmortizationService();
 
   // Servicio encargado de generar y administrar las notificaciones.
-  final NotificationService _notificationService = NotificationService();
+  final NotificationService _notificationService;
 
   // ---------------------------------------------------------------------------
   // DEUDAS
@@ -130,13 +133,18 @@ class DebtService {
     return idDeuda;
   }
 
-  /// Obtiene todas las deudas de un usuario y genera
-  /// los recordatorios correspondientes al aniversario mensual.
-  Future<List<DebtModel>> getDebtsByUser(int idUsuario) async {
-    // Consulta las deudas registradas del usuario.
-    final debts = await _debtRepository.getDebtsByUser(idUsuario);
+  /// Obtiene las deudas de un usuario sin sincronizar recordatorios.
+  /// Se utiliza cuando únicamente se necesitan los datos para la interfaz.
+  Future<List<DebtModel>> getDebtsWithoutReminderSync(int idUsuario) async {
+    return await _debtRepository.getDebtsByUser(idUsuario);
+  }
 
-    // Genera los recordatorios que correspondan al día actual.
+  /// Obtiene las deudas de un usuario y sincroniza sus recordatorios.
+  Future<List<DebtModel>> getDebtsByUser(int idUsuario) async {
+    // Recupera las deudas sin ejecutar nuevamente la consulta.
+    final debts = await getDebtsWithoutReminderSync(idUsuario);
+
+    // Sincroniza los recordatorios correspondientes.
     await _generateMonthlyDebtNotifications(debts);
 
     return debts;
@@ -214,45 +222,187 @@ class DebtService {
     return await _debtRepository.getDebtById(idDeuda);
   }
 
-  /// Actualiza una deuda existente y sincroniza sus recordatorios.
+  /// Actualiza una deuda existente y protege su historial de pagos.
   Future<int> updateDebt(DebtModel debt) async {
-    // Valida los datos antes de actualizar.
+    // Valida los datos recibidos.
     _validateDebt(debt);
 
-    // Verifica que la deuda tenga un identificador.
+    // Verifica que la deuda tenga identificador.
     if (debt.idDeuda == null) {
       throw Exception('La deuda no tiene un identificador.');
     }
 
-    // Consulta la deuda existente antes de modificarla.
-    final deudaAnterior = await _debtRepository.getDebtById(debt.idDeuda!);
-
-    // Verifica que la deuda exista.
-    if (deudaAnterior == null) {
-      throw Exception('La deuda no existe.');
-    }
-
-    // Actualiza el registro en la base de datos.
-    final resultado = await _debtRepository.updateDebt(debt);
-
-    // Sincroniza las notificaciones únicamente si se actualizó el registro.
-    if (resultado > 0) {
-      // Elimina las notificaciones anteriores almacenadas en SQLite.
-      await _notificationService.eliminarNotificacionesPorEvento(
-        idUsuario: deudaAnterior.idUsuario,
-        tipo: 'deuda',
-        idEventoOrigen: debt.idDeuda!,
+    // Ejecuta la actualización y el calendario en una transacción.
+    final deudaActualizada = await _databaseHelper.transaction<DebtModel?>((
+      transaction,
+    ) async {
+      // Consulta la deuda actual dentro de la transacción.
+      final deudaAnterior = await _debtRepository.getDebtById(
+        debt.idDeuda!,
+        executor: transaction,
       );
 
-      // Cancela la alarma local que estaba programada anteriormente.
-      await _notificationService.cancelarRecordatorioDeuda(debt.idDeuda!);
+      if (deudaAnterior == null) {
+        throw Exception('La deuda no existe.');
+      }
 
-      // Genera o programa el recordatorio según los datos actualizados.
-      await _generateMonthlyDebtNotifications([debt]);
+      // Consulta los pagos registrados de esta deuda.
+      final pagos = await _debtRepository.getPaymentsByDebt(
+        debt.idDeuda!,
+        executor: transaction,
+      );
+
+      final tienePagos = pagos.isNotEmpty;
+
+      // Detecta si se modificaron las condiciones financieras.
+      final cambioMonto = debt.montoTotal != deudaAnterior.montoTotal;
+      final cambioTasa = debt.tasaInteresEA != deudaAnterior.tasaInteresEA;
+      final cambioPlazo = debt.plazo != deudaAnterior.plazo;
+      final cambioFecha = debt.fechaInicio != deudaAnterior.fechaInicio;
+
+      final cambioFinanciero =
+          cambioMonto || cambioTasa || cambioPlazo || cambioFecha;
+
+      // Si existen pagos, protege las condiciones financieras originales.
+      if (tienePagos && cambioFinanciero) {
+        throw Exception(
+          'No puedes modificar el monto, la tasa de interés, '
+          'el plazo ni la fecha de inicio porque esta deuda '
+          'ya tiene pagos registrados.',
+        );
+      }
+
+      late DebtModel nuevaDeuda;
+
+      if (tienePagos) {
+        // Con pagos registrados solo permite modificar datos informativos.
+        // Conserva todos los valores financieros y el historial existente.
+        nuevaDeuda = DebtModel(
+          idDeuda: deudaAnterior.idDeuda,
+          acreedor: debt.acreedor,
+          montoTotal: deudaAnterior.montoTotal,
+          saldoPendiente: deudaAnterior.saldoPendiente,
+          saldoCapital: deudaAnterior.saldoCapital,
+          capitalInicioPeriodo: deudaAnterior.capitalInicioPeriodo,
+          interesesPendientes: deudaAnterior.interesesPendientes,
+          fechaUltimoCalculoIntereses:
+              deudaAnterior.fechaUltimoCalculoIntereses,
+          tasaInteresEA: deudaAnterior.tasaInteresEA,
+          cuotaMensual: deudaAnterior.cuotaMensual,
+          plazo: deudaAnterior.plazo,
+          fechaInicio: deudaAnterior.fechaInicio,
+          recordatorio: debt.recordatorio,
+          estado: deudaAnterior.estado,
+          idUsuario: deudaAnterior.idUsuario,
+          fechaRegistro: deudaAnterior.fechaRegistro,
+        );
+      } else if (cambioFinanciero) {
+        // Recalcula la cuota con las nuevas condiciones financieras.
+        final monthlyRate = _amortizationService.calculateMonthlyRate(
+          debt.tasaInteresEA,
+        );
+
+        final nuevaCuota = debt.plazo != null
+            ? _amortizationService.calculateMonthlyInstallment(
+                principal: debt.montoTotal,
+                monthlyRate: monthlyRate,
+                termInMonths: debt.plazo!,
+              )
+            : null;
+
+        // Reinicia los saldos porque todavía no existen pagos registrados.
+        nuevaDeuda = DebtModel(
+          idDeuda: deudaAnterior.idDeuda,
+          acreedor: debt.acreedor,
+          montoTotal: debt.montoTotal,
+          saldoPendiente: debt.montoTotal,
+          saldoCapital: debt.montoTotal,
+          capitalInicioPeriodo: debt.montoTotal,
+          interesesPendientes: 0,
+          fechaUltimoCalculoIntereses: null,
+          tasaInteresEA: debt.tasaInteresEA,
+          cuotaMensual: nuevaCuota,
+          plazo: debt.plazo,
+          fechaInicio: debt.fechaInicio,
+          recordatorio: debt.recordatorio,
+          estado: deudaAnterior.estado,
+          idUsuario: deudaAnterior.idUsuario,
+          fechaRegistro: deudaAnterior.fechaRegistro,
+        );
+
+        // Elimina únicamente las cuotas pendientes anteriores.
+        await _scheduleRepository.deleteOutstandingByDebt(
+          debt.idDeuda!,
+          executor: transaction,
+        );
+
+        // Genera el nuevo calendario si la deuda tiene plazo y está activa.
+        if (nuevaDeuda.estado == 'Activa' &&
+            nuevaDeuda.plazo != null &&
+            nuevaDeuda.saldoCapital > 0) {
+          final fechaInicio = _parseDateOnly(nuevaDeuda.fechaInicio);
+
+          final nuevasCuotas = _buildInstallments(
+            debt: nuevaDeuda,
+            firstInstallmentNumber: 1,
+            firstDueDate: _monthlyAnniversary(fechaInicio, 1),
+            termInMonths: nuevaDeuda.plazo!,
+          );
+
+          await _scheduleRepository.insertInstallments(
+            nuevasCuotas,
+            executor: transaction,
+          );
+        }
+      } else {
+        // Si no cambian las condiciones financieras, conserva los saldos.
+        nuevaDeuda = DebtModel(
+          idDeuda: deudaAnterior.idDeuda,
+          acreedor: debt.acreedor,
+          montoTotal: deudaAnterior.montoTotal,
+          saldoPendiente: deudaAnterior.saldoPendiente,
+          saldoCapital: deudaAnterior.saldoCapital,
+          capitalInicioPeriodo: deudaAnterior.capitalInicioPeriodo,
+          interesesPendientes: deudaAnterior.interesesPendientes,
+          fechaUltimoCalculoIntereses:
+              deudaAnterior.fechaUltimoCalculoIntereses,
+          tasaInteresEA: deudaAnterior.tasaInteresEA,
+          cuotaMensual: deudaAnterior.cuotaMensual,
+          plazo: deudaAnterior.plazo,
+          fechaInicio: deudaAnterior.fechaInicio,
+          recordatorio: debt.recordatorio,
+          estado: deudaAnterior.estado,
+          idUsuario: deudaAnterior.idUsuario,
+          fechaRegistro: deudaAnterior.fechaRegistro,
+        );
+      }
+
+      // Guarda la deuda con los datos financieros protegidos.
+      final resultado = await _debtRepository.updateDebt(
+        nuevaDeuda,
+        executor: transaction,
+      );
+
+      return resultado > 0 ? nuevaDeuda : null;
+    });
+
+    // Sincroniza las notificaciones después de confirmar la transacción.
+    if (deudaActualizada != null) {
+      await _notificationService.eliminarNotificacionesPorEvento(
+        idUsuario: deudaActualizada.idUsuario,
+        tipo: 'deuda',
+        idEventoOrigen: deudaActualizada.idDeuda!,
+      );
+
+      await _notificationService.cancelarRecordatorioDeuda(
+        deudaActualizada.idDeuda!,
+      );
+
+      await _generateMonthlyDebtNotifications([deudaActualizada]);
     }
 
     // Devuelve el resultado de la actualización.
-    return resultado;
+    return deudaActualizada == null ? 0 : 1;
   }
 
   /// Elimina una deuda y cancela sus notificaciones pendientes.

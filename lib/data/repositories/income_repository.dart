@@ -137,4 +137,29 @@ class IncomeRepository {
     // Devuelve cero cuando todavía no existen ingresos fijos.
     return (result.first['total'] as num).toDouble();
   }
+
+  /// Obtiene el total de ingresos anteriores a una fecha.
+  ///
+  /// Solo contabiliza ingresos FIJO y ADICIONAL.
+  /// La fecha límite no se incluye en el cálculo.
+  Future<double> getIncomeTotalBeforeDate(
+    int idUsuario,
+    String fechaLimite,
+  ) async {
+    final db = await DatabaseHelper.instance.database;
+
+    // Calcula directamente el total de ingresos en SQLite.
+    final result = await db.rawQuery(
+      '''
+    SELECT COALESCE(SUM(monto), 0) AS total
+    FROM ingreso
+    WHERE id_usuario = ?
+      AND tipo IN (?, ?)
+      AND fecha < ?
+    ''',
+      [idUsuario, 'FIJO', 'ADICIONAL', fechaLimite],
+    );
+
+    return (result.first['total'] as num).toDouble();
+  }
 }

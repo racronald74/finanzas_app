@@ -50,7 +50,8 @@ class DebtProvider extends ChangeNotifier {
 
     try {
       _clearError();
-      _debts = await _debtService.getDebtsByUser(idUsuario);
+      // Consulta las deudas sin repetir la sincronización de recordatorios.
+      _debts = await _debtService.getDebtsWithoutReminderSync(idUsuario);
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -156,6 +157,22 @@ class DebtProvider extends ChangeNotifier {
       _errorMessage = e.toString();
     } finally {
       _setLoading(false);
+    }
+  }
+
+  /// Consulta si una deuda tiene pagos registrados.
+  Future<bool> hasPayments(int idDeuda) async {
+    try {
+      // Consulta los pagos directamente al servicio.
+      final payments = await _debtService.getPaymentsByDebt(idDeuda);
+
+      return payments.isNotEmpty;
+    } catch (e) {
+      // Conserva el error para que pueda consultarse desde la interfaz.
+      _errorMessage = e.toString();
+      notifyListeners();
+
+      rethrow;
     }
   }
 

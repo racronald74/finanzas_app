@@ -65,110 +65,117 @@ class DebtSummaryCard extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Total de deudas.
-            Expanded(
-              child: _SummaryItem(
-                title: 'Total deudas',
-                value: _formatAmount(_totalDebts),
-                icon: Icons.account_balance_wallet_outlined,
-                iconColor: highContrast
-                    ? Colors.black
-                    : const Color(0xFF8B3DFF),
-                iconBackground: highContrast
-                    ? Colors.white
-                    : const Color(0xFFE9D9FF),
-                highContrast: highContrast,
-                valueColor: highContrast ? Colors.black : Colors.blue,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Total de deudas.
+              Expanded(
+                child: _SummaryItem(
+                  title: 'Total deudas',
+                  value: _formatAmount(_totalDebts),
+                  icon: Icons.account_balance_wallet_outlined,
+                  iconColor: highContrast
+                      ? Colors.black
+                      : const Color(0xFF8B3DFF),
+                  iconBackground: highContrast
+                      ? Colors.white
+                      : const Color(0xFFE9D9FF),
+                  highContrast: highContrast,
+                  valueColor: highContrast ? Colors.black : Colors.blue,
+                ),
               ),
-            ),
 
-            _SummaryDivider(highContrast: highContrast),
+              _SummaryDivider(highContrast: highContrast),
 
-            // Saldo pendiente.
-            Expanded(
-              child: _SummaryItem(
-                title: 'Saldo pendiente',
-                value: _formatAmount(_pendingBalance),
-                icon: Icons.monetization_on_outlined,
-                iconColor: highContrast
-                    ? Colors.black
-                    : const Color(0xFF16B86A),
-                iconBackground: highContrast
-                    ? Colors.white
-                    : const Color(0xFFD7F3E5),
-                highContrast: highContrast,
-                valueColor: highContrast ? Colors.black : Colors.blue,
+              // Saldo pendiente.
+              Expanded(
+                child: _SummaryItem(
+                  title: 'Saldo pendiente',
+                  value: _formatAmount(_pendingBalance),
+                  icon: Icons.monetization_on_outlined,
+                  iconColor: highContrast
+                      ? Colors.black
+                      : const Color(0xFF16B86A),
+                  iconBackground: highContrast
+                      ? Colors.white
+                      : const Color(0xFFD7F3E5),
+                  highContrast: highContrast,
+                  valueColor: highContrast ? Colors.black : Colors.blue,
+                ),
               ),
-            ),
 
-            _SummaryDivider(highContrast: highContrast),
+              _SummaryDivider(highContrast: highContrast),
 
-            // Progreso total.
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Progreso total',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: highContrast ? Colors.black : null,
+              // Progreso total.
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // El título adapta su altura al tamaño de texto.
+                    Text(
+                      'Progreso\ntotal',
+                      textAlign: TextAlign.center,
+                      softWrap: true,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: highContrast ? Colors.black : null,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    width: 68,
-                    height: 68,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        // Indicador circular.
-                        SizedBox(
-                          width: 52,
-                          height: 52,
-                          child: CircularProgressIndicator(
-                            value: _paidPercentage,
-                            strokeWidth: 8,
-                            backgroundColor: highContrast
-                                ? Colors.white
-                                : Colors.blue.shade50,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              primaryColor,
+                    const SizedBox(height: 6),
+
+                    // Indicador circular de progreso.
+                    SizedBox(
+                      width: 68,
+                      height: 68,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          SizedBox(
+                            width: 52,
+                            height: 52,
+                            child: CircularProgressIndicator(
+                              value: _paidPercentage,
+                              strokeWidth: 8,
+                              backgroundColor: highContrast
+                                  ? Colors.white
+                                  : Colors.blue.shade50,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                primaryColor,
+                              ),
                             ),
                           ),
-                        ),
 
-                        // Porcentaje pagado.
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            '$percentage%',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: highContrast ? Colors.black : Colors.blue,
+                          // Porcentaje pagado.
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '$percentage%',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                color: highContrast
+                                    ? Colors.black
+                                    : Colors.blue,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Elemento reutilizable para los indicadores de la tarjeta.
+/// Elemento reutilizable para mostrar los indicadores de la tarjeta.
 class _SummaryItem extends StatelessWidget {
   final String title;
   final String value;
@@ -193,16 +200,24 @@ class _SummaryItem extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: highContrast ? Colors.black : null,
+        // El título puede ocupar las líneas necesarias.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Text(
+            title.replaceFirst(' ', '\n'),
+            textAlign: TextAlign.center,
+            softWrap: true,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: highContrast ? Colors.black : null,
+            ),
           ),
         ),
+
         const SizedBox(height: 3),
+
+        // Ajusta el monto al ancho disponible.
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
@@ -215,7 +230,10 @@ class _SummaryItem extends StatelessWidget {
             ),
           ),
         ),
+
         const SizedBox(height: 8),
+
+        // Icono representativo del indicador.
         CircleAvatar(
           radius: 23,
           backgroundColor: iconBackground,
@@ -246,7 +264,6 @@ class _SummaryDivider extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: 1,
-      height: 76,
       color: highContrast ? Colors.black : Colors.grey.shade300,
     );
   }

@@ -35,44 +35,25 @@ class PeriodService {
     required DateTime currentPeriodStart,
     required DateTime registrationDate,
   }) async {
-    // Obtiene todos los ingresos registrados del usuario.
-    final incomes = await _incomeRepository.getIncomesByUser(idUsuario);
+    // Convierte el inicio del período al formato ISO de SQLite.
+    final fechaLimite =
+        '${currentPeriodStart.year.toString().padLeft(4, '0')}-'
+        '${currentPeriodStart.month.toString().padLeft(2, '0')}-'
+        '${currentPeriodStart.day.toString().padLeft(2, '0')}';
 
-    // Obtiene todos los gastos registrados del usuario.
-    final expenses = await _expenseRepository.getExpensesByUser(idUsuario);
+    // Obtiene el total de ingresos anteriores al período.
+    final totalIncome = await _incomeRepository.getIncomeTotalBeforeDate(
+      idUsuario,
+      fechaLimite,
+    );
 
-    // Inicializa los acumuladores financieros.
-    double totalIncome = 0;
-    double totalExpenses = 0;
+    // Obtiene el total de gastos anteriores al período.
+    final totalExpenses = await _expenseRepository.getExpenseTotalBeforeDate(
+      idUsuario,
+      fechaLimite,
+    );
 
-    // Suma los ingresos recibidos antes del período consultado.
-    for (final income in incomes) {
-      final incomeDate = DateTime.tryParse(income.fecha);
-
-      // Ignora fechas inválidas y movimientos del período actual o futuro.
-      if (incomeDate == null || !incomeDate.isBefore(currentPeriodStart)) {
-        continue;
-      }
-
-      // Solo contabiliza ingresos fijos y adicionales.
-      if (income.tipo == 'FIJO' || income.tipo == 'ADICIONAL') {
-        totalIncome += income.monto;
-      }
-    }
-
-    // Suma los gastos registrados antes del período consultado.
-    for (final expense in expenses) {
-      final expenseDate = DateTime.tryParse(expense.fecha);
-
-      // Ignora fechas inválidas y movimientos del período actual o futuro.
-      if (expenseDate == null || !expenseDate.isBefore(currentPeriodStart)) {
-        continue;
-      }
-
-      totalExpenses += expense.monto;
-    }
-
-    // Calcula el saldo acumulado sin duplicar movimientos.
+    // Calcula el saldo acumulado.
     return totalIncome - totalExpenses;
   }
 

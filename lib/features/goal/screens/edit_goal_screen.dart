@@ -10,6 +10,7 @@ import '../../../shared/widgets/custom_button.dart';
 
 import '../../../data/models/category_model.dart';
 import '../../../data/services/category_service.dart';
+import '../../../shared/constants/category_icons.dart';
 import '../../../shared/widgets/category_management_sheet.dart';
 
 /// Pantalla para editar una meta existente.
@@ -329,7 +330,7 @@ class _EditGoalScreenState extends State<EditGoalScreen> {
                         children: [
                           ..._categories.map((category) {
                             return _CategoryChip(
-                              icon: Icons.label_outline,
+                              icon: CategoryIcons.getIcon(category.icono),
                               label: category.nombre,
                               selected: _selectedCategory == category.nombre,
                               onTap: () {
@@ -345,7 +346,7 @@ class _EditGoalScreenState extends State<EditGoalScreen> {
                             (category) => category.nombre == _selectedCategory,
                           ))
                             _CategoryChip(
-                              icon: Icons.label_outline,
+                              icon: CategoryIcons.getIcon(null),
                               label: _selectedCategory,
                               selected: true,
                               onTap: () {},
@@ -422,7 +423,7 @@ class _EditGoalScreenState extends State<EditGoalScreen> {
                     CustomTextField(
                       controller: _deadlineController,
                       label: 'Fecha límite',
-                      hintText: 'Seleccione una fecha',
+                      hintText: 'Selecciona una fecha',
                       readOnly: true,
                       onTap: _selectDeadline,
                       prefixIcon: const Icon(Icons.calendar_today_outlined),

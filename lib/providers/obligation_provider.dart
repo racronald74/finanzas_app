@@ -16,11 +16,19 @@ import '../data/services/projected_cash_flow_service.dart';
 /// servicio de Obligaciones.
 class ObligationProvider extends ChangeNotifier {
   /// Servicio del módulo Obligaciones.
-  final ObligationService _obligationService = ObligationService();
+  final ObligationService _obligationService;
 
   /// Servicio encargado de calcular el flujo de caja proyectado.
-  final ProjectedCashFlowService _projectedCashFlowService =
-      ProjectedCashFlowService();
+  final ProjectedCashFlowService _projectedCashFlowService;
+
+  /// Permite inyectar servicios simulados durante las pruebas.
+  /// Si no se proporcionan, utiliza los servicios reales.
+  ObligationProvider({
+    ObligationService? obligationService,
+    ProjectedCashFlowService? projectedCashFlowService,
+  }) : _obligationService = obligationService ?? ObligationService(),
+       _projectedCashFlowService =
+           projectedCashFlowService ?? ProjectedCashFlowService();
 
   /// Lista de obligaciones del usuario.
   List<ObligationModel> _obligations = [];
@@ -172,15 +180,40 @@ class ObligationProvider extends ChangeNotifier {
     return total;
   }
 
-  /// Total comprometido por todas las obligaciones registradas.
-  double get totalCommitted {
-    double total = 0;
+  /// Obtiene el ciclo proyectado que contiene la fecha actual.
+  ProjectedCycleModel? get currentProjectedCycle {
+    // Compara únicamente las fechas, sin considerar las horas.
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
 
-    for (final obligation in pendingObligations) {
-      total += obligation.monto;
+    for (final cycle in _projectedCycles) {
+      final startDate = DateTime(
+        cycle.startDate.year,
+        cycle.startDate.month,
+        cycle.startDate.day,
+      );
+
+      final endDate = DateTime(
+        cycle.endDate.year,
+        cycle.endDate.month,
+        cycle.endDate.day,
+      );
+
+      // Comprueba si la fecha actual pertenece al ciclo.
+      if (!today.isBefore(startDate) && !today.isAfter(endDate)) {
+        return cycle;
+      }
     }
 
-    return total;
+    return null;
+  }
+
+  /// Total comprometido correspondiente al ciclo actual.
+  ///
+  /// Incluye obligaciones y cuotas de deuda pendientes,
+  /// según el cálculo realizado por ProjectedCashFlowService.
+  double get totalCommitted {
+    return currentProjectedCycle?.pendingCommitments ?? 0;
   }
 
   /// Total de obligaciones pagadas.

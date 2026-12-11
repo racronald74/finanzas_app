@@ -109,12 +109,18 @@ class DebtRepository {
     return await db.insert('pago', payment.toMap());
   }
 
-  /// Obtiene todos los pagos asociados a una deuda.
+  /// Obtiene los pagos asociados a una deuda.
   ///
-  /// Los pagos más recientes aparecen primero.
-  Future<List<DebtPaymentModel>> getPaymentsByDebt(int idDeuda) async {
-    final Database db = await _databaseHelper.database;
+  /// Permite recibir una transacción para consultar los pagos
+  /// dentro de una operación atómica de DebtService.
+  Future<List<DebtPaymentModel>> getPaymentsByDebt(
+    int idDeuda, {
+    DatabaseExecutor? executor,
+  }) async {
+    // Utiliza la transacción recibida o la conexión habitual.
+    final DatabaseExecutor db = executor ?? await _databaseHelper.database;
 
+    // Consulta los pagos asociados a la deuda.
     final result = await db.query(
       'pago',
       where: 'id_deuda = ?',
@@ -122,6 +128,7 @@ class DebtRepository {
       orderBy: 'fecha DESC',
     );
 
+    // Convierte los registros en modelos.
     return result.map((item) => DebtPaymentModel.fromMap(item)).toList();
   }
 }

@@ -20,6 +20,14 @@ import '../../../data/services/period_service.dart';
 import '../../../providers/fixed_income_provider.dart';
 import 'fixed_income_screen.dart';
 
+import '../../../data/services/category_service.dart';
+import '../../../shared/constants/category_iconsax.dart';
+import '../../../features/dashboard/providers/dashboard_provider.dart';
+
+import '../../../providers/goal_provider.dart';
+import '../../../providers/obligation_provider.dart';
+import '../../../providers/debt_provider.dart';
+
 // Pantalla que muestra los ingresos del usuario y permite agregar, editar o eliminar ingresos adicionales.
 class IncomesScreen extends StatefulWidget {
   /// Acción ejecutada al pulsar el avatar.
@@ -32,8 +40,8 @@ class IncomesScreen extends StatefulWidget {
 }
 
 class _IncomesScreenState extends State<IncomesScreen> {
-  // Referencia al proveedor de ingresos para escuchar sus actualizaciones.
-  late IncomeProvider _incomeProvider;
+  // Controla la carga inicial del historial sin depender del estado global del provider.
+  bool _isLoadingIncomes = true;
 
   /// Detecta si está activo el tema de alto contraste.
   bool _isHighContrast(BuildContext context) {
@@ -48,6 +56,12 @@ class _IncomesScreenState extends State<IncomesScreen> {
     return '\$$formatted';
   }
 
+  // Servicio utilizado para consultar las categorías.
+  final CategoryService _categoryService = CategoryService();
+
+  // Relaciona el identificador de la categoría con su clave de icono.
+  Map<int, String> _categoryIconKeys = {};
+
   /// Mes y año actualmente seleccionados.
   DateTime _selectedPeriod = DateTime.now();
 
@@ -58,19 +72,13 @@ class _IncomesScreenState extends State<IncomesScreen> {
   void initState() {
     super.initState();
 
-    // Obtiene el proveedor de ingresos sin establecer una dependencia de interfaz.
-    _incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
-
-    // Registra el listener para detectar actualizaciones de ingresos.
-    _incomeProvider.addListener(_onIncomeProviderChanged);
-
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await _loadIncomeData();
+      await _loadCategoryIcons();
 
-      // Carga el presupuesto correspondiente al período seleccionado.
+      // Muestra el indicador únicamente durante la carga inicial del historial.
+      await _loadIncomeData(showHistoryLoading: true);
+
       await _loadBudgetForSelectedPeriod();
-
-      // Carga el saldo con el que terminó el período anterior.
       await _loadPreviousPeriodBalance();
     });
   }
@@ -139,7 +147,7 @@ class _IncomesScreenState extends State<IncomesScreen> {
     });
 
     // Carga los movimientos del nuevo período.
-    await _loadIncomesForSelectedPeriod();
+    await _loadIncomesForSelectedPeriod(showLoading: true);
 
     // Carga el presupuesto correspondiente al nuevo período.
     await _loadBudgetForSelectedPeriod();
@@ -159,18 +167,9 @@ class _IncomesScreenState extends State<IncomesScreen> {
     }).toList();
   }
 
-  /// Detecta cuándo termina la actualización de los ingresos.
-  void _onIncomeProviderChanged() {
-    // Evita actualizar mientras se están cargando los datos.
-    if (!mounted || _incomeProvider.isLoading) return;
-
-    // Consulta nuevamente los ingresos del período seleccionado.
-    _loadIncomesForSelectedPeriod();
-  }
-
   /// Carga la información de ingresos, gastos y actualiza
   /// el presupuesto del usuario autenticado.
-  Future<void> _loadIncomeData() async {
+  Future<void> _loadIncomeData({bool showHistoryLoading = false}) async {
     // Obtiene el usuario autenticado.
     // Obtiene el perfil local de la aplicación.
     final localProfileProvider = Provider.of<LocalProfileProvider>(
@@ -194,15 +193,17 @@ class _IncomesScreenState extends State<IncomesScreen> {
       listen: false,
     );
 
-    // Carga los ingresos.
+    // Carga la configuración y los ingresos fijos y adicionales.
+    // El listener actualizará el historial cuando termine esta operación.
     await incomeProvider.loadIncomeData(user.idUsuario!);
 
-    // Actualiza el historial del período seleccionado.
-    await _loadIncomesForSelectedPeriod();
     // Carga los gastos.
     await expenseProvider.loadExpenses(user.idUsuario!);
 
     await fixedIncomeProvider.loadData(user.idUsuario!);
+
+    // Actualiza el historial después de cargar los datos de los providers.
+    await _loadIncomesForSelectedPeriod(showLoading: showHistoryLoading);
 
     // Verifica que la pantalla siga activa.
     if (!mounted) return;
@@ -211,8 +212,9 @@ class _IncomesScreenState extends State<IncomesScreen> {
     await _refreshBudget();
   }
 
-  /// Carga los ingresos fijos y adicionales del período seleccionado.
-  Future<void> _loadIncomesForSelectedPeriod() async {
+  /// Carga los ingresos del período seleccionado.
+  /// Permite mostrar el indicador únicamente cuando es necesario.
+  Future<void> _loadIncomesForSelectedPeriod({bool showLoading = false}) async {
     // Obtiene el perfil local de la aplicación.
     final localProfileProvider = Provider.of<LocalProfileProvider>(
       context,
@@ -222,7 +224,15 @@ class _IncomesScreenState extends State<IncomesScreen> {
     final user = localProfileProvider.currentUser;
 
     if (user == null || user.idUsuario == null) return;
+
     final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
+
+    // Muestra el indicador solamente cuando se solicita.
+    if (showLoading && mounted) {
+      setState(() {
+        _isLoadingIncomes = true;
+      });
+    }
 
     // Define el rango de fechas del período seleccionado.
     final periodStart = DateTime(
@@ -237,7 +247,7 @@ class _IncomesScreenState extends State<IncomesScreen> {
       1,
     );
 
-    // Recupera todos los movimientos registrados en ese período.
+    // Recupera los ingresos del período.
     final incomes = await incomeProvider.loadIncomesByPeriod(
       user.idUsuario!,
       periodStart.toIso8601String(),
@@ -246,16 +256,15 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
     if (!mounted) return;
 
+    // Actualiza el historial sin mostrar una carga innecesaria.
     setState(() {
       _selectedPeriodIncomes = incomes;
+      _isLoadingIncomes = false;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final incomeProvider = Provider.of<IncomeProvider>(context);
-    final budgetProvider = Provider.of<BudgetProvider>(context);
-
     final fixedIncomeProvider = Provider.of<FixedIncomeProvider>(context);
 
     // Obtiene los ingresos fijos y adicionales del período seleccionado.
@@ -277,10 +286,6 @@ class _IncomesScreenState extends State<IncomesScreen> {
     final nextScheduledDateText = nextScheduledDate == null
         ? 'Sin próxima recepción programada'
         : 'Próxima recepción: ${DateFormat('dd/MM/yyyy', 'es_CO').format(nextScheduledDate)}';
-
-    final availableBudget = isCurrentPeriod
-        ? budgetProvider.summary.availableBudget
-        : _selectedPeriodBudget?.availableBudget ?? 0;
 
     final bool highContrast = _isHighContrast(context);
     final Color textColor = highContrast ? Colors.black : Colors.black87;
@@ -487,19 +492,33 @@ class _IncomesScreenState extends State<IncomesScreen> {
                                     ),
                                   ),
                                   const SizedBox(height: 7),
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      _formatCurrency(availableBudget),
-                                      style: TextStyle(
-                                        fontSize: 25,
-                                        fontWeight: FontWeight.bold,
-                                        color: highContrast
-                                            ? const Color(0xFF003B8E)
-                                            : Colors.green.shade700,
-                                      ),
-                                    ),
+                                  // Escucha únicamente los cambios del presupuesto disponible.
+                                  Consumer<BudgetProvider>(
+                                    builder: (context, budgetProvider, child) {
+                                      // Obtiene el saldo correspondiente al período seleccionado.
+                                      final availableBudget = isCurrentPeriod
+                                          ? budgetProvider
+                                                .summary
+                                                .availableBudget
+                                          : _selectedPeriodBudget
+                                                    ?.availableBudget ??
+                                                0;
+
+                                      return FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          _formatCurrency(availableBudget),
+                                          style: TextStyle(
+                                            fontSize: 25,
+                                            fontWeight: FontWeight.bold,
+                                            color: highContrast
+                                                ? const Color(0xFF003B8E)
+                                                : Colors.green.shade700,
+                                          ),
+                                        ),
+                                      );
+                                    },
                                   ),
                                   const SizedBox(height: 5),
                                   Text(
@@ -624,7 +643,7 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
                     // Solo el historial de ingresos tendrá desplazamiento.
                     Expanded(
-                      child: incomeProvider.isLoading
+                      child: _isLoadingIncomes
                           ? const Center(child: CircularProgressIndicator())
                           : filteredIncomes.isEmpty
                           ? SizedBox(
@@ -713,7 +732,12 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
                           if (!mounted) return;
 
-                          await _loadIncomeData();
+                          // Actualiza el historial con los movimientos registrados.
+                          await _loadIncomesForSelectedPeriod();
+
+                          // Actualiza el presupuesto y el Dashboard.
+                          await _refreshBudget();
+                          await _refreshDashboard();
                         },
                         icon: const Icon(Icons.add),
                         label: const Text(
@@ -778,7 +802,7 @@ class _IncomesScreenState extends State<IncomesScreen> {
                   ? Colors.white
                   : const Color.fromARGB(255, 199, 223, 222),
               child: Icon(
-                Iconsax.money_recive,
+                CategoryIconsax.getIcon(_categoryIconKeys[income.idCategoria]),
                 size: 30,
                 color: highContrast ? const Color(0xFF003B8E) : Colors.green,
               ),
@@ -869,7 +893,13 @@ class _IncomesScreenState extends State<IncomesScreen> {
                           );
 
                           if (!mounted) return;
-                          await _loadIncomeData();
+
+                          // Actualiza el historial después de editar el ingreso.
+                          await _loadIncomesForSelectedPeriod();
+
+                          // Actualiza el presupuesto y el Dashboard con los datos ya recargados.
+                          await _refreshBudget();
+                          await _refreshDashboard();
                         },
                       ),
                       IconButton(
@@ -942,7 +972,12 @@ class _IncomesScreenState extends State<IncomesScreen> {
     if (!mounted) return;
 
     if (success) {
-      await _loadIncomeData();
+      // Actualiza el historial sin reemplazarlo por un indicador de carga.
+      await _loadIncomesForSelectedPeriod();
+
+      // Actualiza el presupuesto y el Dashboard.
+      await _refreshBudget();
+      await _refreshDashboard();
     }
 
     _showMessage(success ? 'Ingreso eliminado' : 'No fue posible eliminar');
@@ -1174,15 +1209,63 @@ class _IncomesScreenState extends State<IncomesScreen> {
 
     if (!mounted) return;
 
-    // Actualiza la información al regresar.
+    // Actualiza la información de ingresos y el presupuesto.
     await _loadIncomeData();
+
+    // Actualiza el resumen financiero del Dashboard.
+    await _refreshDashboard();
   }
 
   @override
   void dispose() {
-    // Elimina el listener para evitar notificaciones después de cerrar la pantalla.
-    _incomeProvider.removeListener(_onIncomeProviderChanged);
-
     super.dispose();
+  }
+
+  /// Carga las categorías de ingresos y sus respectivos iconos.
+  Future<void> _loadCategoryIcons() async {
+    final categories = await _categoryService.getCategoriesByType('INGRESO');
+
+    if (!mounted) return;
+
+    setState(() {
+      _categoryIconKeys = {
+        for (final category in categories)
+          if (category.idCategoria != null)
+            category.idCategoria!: category.icono,
+      };
+    });
+  }
+
+  /// Actualiza el resumen del Dashboard después de modificar ingresos.
+  Future<void> _refreshDashboard() async {
+    final profileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
+
+    final user = profileProvider.currentUser;
+
+    if (user == null || user.idUsuario == null) return;
+
+    final dashboardProvider = Provider.of<DashboardProvider>(
+      context,
+      listen: false,
+    );
+
+    // Obtiene los providers necesarios para consolidar el resumen.
+    await dashboardProvider.loadDashboard(
+      idUsuario: user.idUsuario!,
+      registrationDate: DateTime.parse(user.fechaRegistro),
+      fixedIncome: user.ingresoFijoMensual,
+      budgetProvider: Provider.of<BudgetProvider>(context, listen: false),
+      incomeProvider: Provider.of<IncomeProvider>(context, listen: false),
+      expenseProvider: Provider.of<ExpenseProvider>(context, listen: false),
+      goalProvider: Provider.of<GoalProvider>(context, listen: false),
+      obligationProvider: Provider.of<ObligationProvider>(
+        context,
+        listen: false,
+      ),
+      debtProvider: Provider.of<DebtProvider>(context, listen: false),
+    );
   }
 }

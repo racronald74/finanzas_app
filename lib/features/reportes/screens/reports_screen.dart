@@ -462,12 +462,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
       // Botón fijo para exportar el reporte PDF.
       bottomNavigationBar: Consumer<ReportProvider>(
         builder: (context, provider, child) {
-          // Solo muestra el botón cuando existe un reporte disponible.
-          if (provider.report == null ||
-              provider.isLoading ||
-              provider.errorMessage != null) {
-            return const SizedBox.shrink();
-          }
+          // Mantiene reservado el espacio para evitar saltos visuales.
+          final report = provider.report;
 
           return SafeArea(
             child: Container(
@@ -483,7 +479,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: () => _exportReport(provider.report!),
+                  // Evita exportar mientras se actualiza el reporte.
+                  onPressed: report == null || provider.isLoading
+                      ? null
+                      : () => _exportReport(report),
                   icon: const Icon(Icons.picture_as_pdf_outlined),
                   label: const Text('Exportar reporte PDF'),
                   style: ElevatedButton.styleFrom(
@@ -491,6 +490,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         ? const Color(0xFF003B8E)
                         : const Color(0xFF3F73BC),
                     foregroundColor: Colors.white,
+                    disabledBackgroundColor: highContrast
+                        ? const Color(0xFF003B8E)
+                        : const Color(0xFF3F73BC),
+                    disabledForegroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -502,6 +505,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           );
         },
       ),
+
       body: SafeArea(
         child: Column(
           children: [
@@ -671,225 +675,303 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   /// Construye el resumen financiero y los gráficos del reporte.
   Widget _buildSummarySection() {
-    return Consumer<ReportProvider>(
-      builder: (context, provider, child) {
-        final bool highContrast = _isHighContrast(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Indicador durante la actualización de un reporte existente.
+        Selector<ReportProvider, bool>(
+          selector: (_, provider) =>
+              provider.isLoading && provider.report != null,
+          builder: (context, isUpdating, child) {
+            if (!isUpdating) return const SizedBox.shrink();
 
-        final Color textColor = highContrast
-            ? Colors.black
-            : const Color(0xFF17324D);
+            final highContrast = _isHighContrast(context);
 
-        // Muestra el indicador de carga.
-        if (provider.isLoading) {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(30),
-              child: CircularProgressIndicator(),
-            ),
-          );
-        }
-
-        // Muestra los errores del reporte.
-        if (provider.errorMessage != null) {
-          return Center(
-            child: Text(
-              provider.errorMessage!,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: highContrast ? Colors.black : Colors.red),
-            ),
-          );
-        }
-
-        final report = provider.report;
-
-        // Comprueba que exista información.
-        if (report == null) {
-          return Center(
-            child: Text(
-              'No hay información disponible para este período.',
-              style: TextStyle(color: textColor),
-            ),
-          );
-        }
-
-        // Comprueba si existen movimientos financieros.
-        final hasMovements = report.totalIngresos > 0 || report.totalGastos > 0;
-
-        // Tarjeta de ingresos.
-        final incomeCard = ReportSummaryCard(
-          title: 'Ingresos',
-          amount: _formatCurrency(report.totalIngresos),
-          icon: Icons.trending_up_rounded,
-          color: const Color(0xFF16A765),
-          backgroundColor: const Color(0xFFD7F3E5),
-        );
-
-        // Tarjeta de gastos.
-        final expenseCard = ReportSummaryCard(
-          title: 'Gastos',
-          amount: _formatCurrency(report.totalGastos),
-          icon: Icons.trending_down_rounded,
-          color: const Color(0xFFE05252),
-          backgroundColor: const Color(0xFFFFDADA),
-        );
-
-        // Tarjeta de saldo disponible.
-        final balanceCard = ReportSummaryCard(
-          title: 'Saldo disponible',
-          amount: _formatCurrency(report.saldo),
-          icon: Icons.account_balance_wallet_outlined,
-          color: const Color(0xFF3F73BC),
-          backgroundColor: const Color(0xFFDCEAFF),
-        );
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Contenedor principal del resumen financiero.
-            Container(
-              width: double.infinity,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: highContrast
-                    ? Border.all(color: Colors.black, width: 2)
-                    : null,
-                boxShadow: highContrast
-                    ? const []
-                    : [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.09),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Encabezado azul de la tarjeta principal.
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                    decoration: BoxDecoration(
-                      color: highContrast ? const Color(0xFF003B8E) : null,
-                      gradient: highContrast
-                          ? null
-                          : const LinearGradient(
-                              colors: [Color(0xFF2459A6), Color(0xFF4A86D8)],
-                              begin: Alignment.centerLeft,
-                              end: Alignment.centerRight,
-                            ),
-                    ),
-                    child: const Text(
-                      'Resumen financiero',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-
-                  // Cuerpo blanco con las tres tarjetas.
-                  Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      children: [
-                        // Primera fila: ingresos y gastos.
-                        Row(
-                          children: [
-                            Expanded(child: incomeCard),
-                            const SizedBox(width: 10),
-                            Expanded(child: expenseCard),
-                          ],
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // Segunda fila: saldo disponible centrado.
-                        Center(child: SizedBox(width: 220, child: balanceCard)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // Mensaje cuando no existen movimientos.
-            if (!hasMovements)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                margin: const EdgeInsets.only(bottom: 14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: highContrast
-                      ? Border.all(color: Colors.black, width: 2)
-                      : null,
-                ),
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.insert_chart_outlined,
-                      size: 35,
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
                       color: highContrast
                           ? const Color(0xFF003B8E)
                           : const Color(0xFF3F73BC),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Sin movimientos registrados',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: textColor,
-                      ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Actualizando reporte...',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: highContrast
+                          ? Colors.black
+                          : const Color(0xFF17324D),
                     ),
-                    const SizedBox(height: 5),
-                    Text(
-                      'Cuando registres ingresos o gastos '
-                      'durante este período, aparecerán aquí.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: highContrast
-                            ? Colors.black
-                            : const Color(0xFF666666),
-                      ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+
+        // Muestra los errores independientemente de los gráficos.
+        Selector<ReportProvider, String?>(
+          selector: (_, provider) => provider.errorMessage,
+          builder: (context, errorMessage, child) {
+            if (errorMessage == null) {
+              return const SizedBox.shrink();
+            }
+
+            final highContrast = _isHighContrast(context);
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                errorMessage,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: highContrast ? Colors.black : Colors.red,
+                ),
+              ),
+            );
+          },
+        ),
+
+        // Indicador de carga inicial, cuando todavía no hay reporte.
+        Selector<ReportProvider, bool>(
+          selector: (_, provider) =>
+              provider.isLoading && provider.report == null,
+          builder: (context, isLoading, child) {
+            if (!isLoading) return const SizedBox.shrink();
+
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(30),
+                child: CircularProgressIndicator(),
+              ),
+            );
+          },
+        ),
+
+        // Mensaje cuando no hay reporte ni una consulta en ejecución.
+        Selector<ReportProvider, bool>(
+          selector: (_, provider) =>
+              provider.report == null &&
+              !provider.isLoading &&
+              provider.errorMessage == null,
+          builder: (context, hasNoReport, child) {
+            if (!hasNoReport) return const SizedBox.shrink();
+
+            return Center(
+              child: Text(
+                'No hay información disponible para este período.',
+                style: TextStyle(
+                  color: _isHighContrast(context)
+                      ? Colors.black
+                      : const Color(0xFF17324D),
+                ),
+              ),
+            );
+          },
+        ),
+
+        // Los gráficos solo se reconstruyen cuando cambia el reporte.
+        Selector<ReportProvider, ReportModel?>(
+          selector: (_, provider) => provider.report,
+          builder: (context, report, child) {
+            if (report == null) return const SizedBox.shrink();
+
+            return _buildReportContent(report);
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Construye el contenido financiero a partir del reporte recibido.
+  Widget _buildReportContent(ReportModel report) {
+    final bool highContrast = _isHighContrast(context);
+
+    final Color textColor = highContrast
+        ? Colors.black
+        : const Color(0xFF17324D);
+
+    // Comprueba si existen movimientos financieros.
+    final hasMovements = report.totalIngresos > 0 || report.totalGastos > 0;
+
+    // Tarjeta de ingresos.
+    final incomeCard = ReportSummaryCard(
+      title: 'Ingresos',
+      amount: _formatCurrency(report.totalIngresos),
+      icon: Icons.trending_up_rounded,
+      color: const Color(0xFF16A765),
+      backgroundColor: const Color(0xFFD7F3E5),
+    );
+
+    // Tarjeta de gastos.
+    final expenseCard = ReportSummaryCard(
+      title: 'Gastos',
+      amount: _formatCurrency(report.totalGastos),
+      icon: Icons.trending_down_rounded,
+      color: const Color(0xFFE05252),
+      backgroundColor: const Color(0xFFFFDADA),
+    );
+
+    // Tarjeta de saldo disponible.
+    final balanceCard = ReportSummaryCard(
+      title: 'Saldo disponible',
+      amount: _formatCurrency(report.saldo),
+      icon: Icons.account_balance_wallet_outlined,
+      color: const Color(0xFF3F73BC),
+      backgroundColor: const Color(0xFFDCEAFF),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Contenedor principal del resumen financiero.
+        Container(
+          width: double.infinity,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: highContrast
+                ? Border.all(color: Colors.black, width: 2)
+                : null,
+            boxShadow: highContrast
+                ? const []
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.09),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
                     ),
                   ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Encabezado del resumen financiero.
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  color: highContrast ? const Color(0xFF003B8E) : null,
+                  gradient: highContrast
+                      ? null
+                      : const LinearGradient(
+                          colors: [Color(0xFF2459A6), Color(0xFF4A86D8)],
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                        ),
+                ),
+                child: const Text(
+                  'Resumen financiero',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
                 ),
               ),
 
-            // Gráfico comparativo.
-            IncomeExpenseChart(
-              totalIngresos: report.totalIngresos,
-              totalGastos: report.totalGastos,
+              // Tarjetas financieras.
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: incomeCard),
+                        const SizedBox(width: 10),
+                        Expanded(child: expenseCard),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Center(child: SizedBox(width: 220, child: balanceCard)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 20),
+
+        // Mensaje cuando no existen movimientos.
+        if (!hasMovements)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: highContrast
+                  ? Border.all(color: Colors.black, width: 2)
+                  : null,
             ),
-            const SizedBox(height: 20),
-
-            // Gastos por categoría.
-            ExpensesByCategoryChart(categories: report.gastosPorCategoria),
-            const SizedBox(height: 20),
-
-            // Porcentaje de ahorro.
-            SavingsIndicator(
-              totalIngresos: report.totalIngresos,
-              saldo: report.saldo,
+            child: Column(
+              children: [
+                Icon(
+                  Icons.insert_chart_outlined,
+                  size: 35,
+                  color: highContrast
+                      ? const Color(0xFF003B8E)
+                      : const Color(0xFF3F73BC),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Sin movimientos registrados',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: textColor,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  'Cuando registres ingresos o gastos '
+                  'durante este período, aparecerán aquí.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: highContrast
+                        ? Colors.black
+                        : const Color(0xFF666666),
+                  ),
+                ),
+              ],
             ),
+          ),
 
-            const SizedBox(height: 20),
-          ],
-        );
-      },
+        // Gráfico comparativo.
+        IncomeExpenseChart(
+          totalIngresos: report.totalIngresos,
+          totalGastos: report.totalGastos,
+        ),
+        const SizedBox(height: 20),
+
+        // Gastos por categoría.
+        ExpensesByCategoryChart(categories: report.gastosPorCategoria),
+        const SizedBox(height: 20),
+
+        // Porcentaje de ahorro.
+        SavingsIndicator(
+          totalIngresos: report.totalIngresos,
+          saldo: report.saldo,
+        ),
+
+        const SizedBox(height: 20),
+      ],
     );
   }
 }

@@ -5,19 +5,30 @@ import '../../../providers/expense_provider.dart';
 import '../../../providers/local_profile_provider.dart';
 import '../../../providers/income_provider.dart';
 import '../../../providers/budget_provider.dart';
-import '../widgets/expense_card.dart';
-import '../widgets/expense_summary.dart';
-import 'add_expense_screen.dart';
+import '../../../providers/goal_provider.dart';
+import '../../../providers/obligation_provider.dart';
+import '../../../providers/debt_provider.dart';
+
+import '../../../features/dashboard/providers/dashboard_provider.dart';
+
 import '../../../data/models/expense_model.dart';
+import '../../../data/services/category_service.dart';
+
 import '../../../shared/widgets/app_header.dart';
-import '../../../shared/themes/app_colors.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../shared/widgets/search_filter_field.dart';
+import '../../../shared/themes/app_colors.dart';
+import '../../../shared/constants/category_iconsax.dart';
+
+import '../widgets/expense_card.dart';
+import '../widgets/expense_summary.dart';
+
+import 'add_expense_screen.dart';
 
 /// Pantalla principal del módulo de gastos.
 ///
-/// Permite visualizar el total gastado, consultar el presupuesto,
-/// filtrar gastos, consultar el historial y registrar nuevos gastos.
+/// Permite visualizar el resumen financiero, consultar y filtrar
+/// gastos, buscar movimientos y registrar nuevos gastos.
 class ExpensesScreen extends StatefulWidget {
   /// Acción ejecutada al pulsar el avatar.
   final VoidCallback? onAvatarPressed;
@@ -39,8 +50,20 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   /// Filtro seleccionado actualmente.
   String _filtroSeleccionado = 'Todos';
 
-  // Texto utilizado para buscar gastos.
+  /// Texto utilizado para buscar gastos.
   String _searchQuery = '';
+
+  /// Controla el desplazamiento de la pantalla durante la búsqueda.
+  final ScrollController _screenScrollController = ScrollController();
+
+  /// Identifica la posición del campo de búsqueda.
+  final GlobalKey _searchFieldKey = GlobalKey();
+
+  /// Servicio para consultar las categorías registradas.
+  final CategoryService _categoryService = CategoryService();
+
+  /// Almacena las categorías de gastos relacionadas con sus iconos.
+  Map<int, String> _categoryIconKeys = {};
 
   /// Detecta si está activo el tema de alto contraste.
   bool _isHighContrast(BuildContext context) {
@@ -98,8 +121,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   void initState() {
     super.initState();
 
+    // Inicia la carga de información después del primer renderizado.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      // Obtiene el perfil local de la aplicación.
+      await _loadCategoryIcons();
+
+      if (!mounted) return;
+
+      // Obtiene el perfil local del usuario.
       final localProfileProvider = Provider.of<LocalProfileProvider>(
         context,
         listen: false,
@@ -107,8 +135,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
       final usuario = localProfileProvider.currentUser;
 
-      if (usuario == null) return;
+      if (usuario == null || usuario.idUsuario == null) return;
 
+      // Obtiene los providers necesarios.
       final incomeProvider = Provider.of<IncomeProvider>(
         context,
         listen: false,
@@ -119,18 +148,23 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         listen: false,
       );
 
+      // Carga los ingresos y gastos necesarios para el presupuesto.
       await incomeProvider.loadIncomeData(usuario.idUsuario!);
-
       await expenseProvider.loadExpenses(usuario.idUsuario!);
+
       if (!mounted) return;
 
-      _updateBudget();
+      // Actualiza el presupuesto inicial.
+      await _updateBudget();
     });
   }
 
   /// Actualiza el resumen del presupuesto para el período actual.
-  Future<void> _updateBudget() async {
-    // Obtiene el proveedor del perfil local.
+  ///
+  /// Devuelve el ingreso fijo consultado para reutilizarlo
+  /// posteriormente al actualizar el Dashboard.
+  Future<double?> _updateBudget() async {
+    // Obtiene los providers necesarios.
     final localProfileProvider = Provider.of<LocalProfileProvider>(
       context,
       listen: false,
@@ -147,468 +181,594 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
     final usuario = localProfileProvider.currentUser;
 
-    if (usuario == null) return;
+    if (usuario == null || usuario.idUsuario == null) return null;
 
+    // Define el período actual.
     final now = DateTime.now();
-
     final currentPeriodStart = DateTime(now.year, now.month, 1);
-
-    // Define el final del período actual.
     final currentPeriodEnd = DateTime(now.year, now.month + 1, 1);
 
-    // Consulta únicamente los ingresos fijos confirmados del mes.
+    // Consulta los ingresos fijos confirmados del mes.
     final fixedIncome = await incomeProvider.getFixedIncomeTotalByPeriod(
       usuario.idUsuario!,
       currentPeriodStart.toIso8601String(),
       currentPeriodEnd.toIso8601String(),
     );
+
+    // Calcula el saldo acumulado de períodos anteriores.
     final initialBalance = await budgetProvider.calculateInitialBalance(
       idUsuario: usuario.idUsuario!,
       currentPeriodStart: currentPeriodStart,
       registrationDate: DateTime.parse(usuario.fechaRegistro),
     );
 
-    if (!mounted) return;
+    if (!mounted) return null;
 
+    // Actualiza el presupuesto con los datos obtenidos.
     budgetProvider.updateBudget(
       initialBalance: initialBalance,
-      // Utiliza el ingreso fijo realmente recibido.
       fixedIncome: fixedIncome,
       additionalIncome: incomeProvider.currentMonthAdditionalIncome,
       totalExpenses: expenseProvider.totalExpenses,
       totalSavings: 0,
     );
+
+    // Devuelve el ingreso fijo para evitar otra consulta.
+    return fixedIncome;
+  }
+
+  /// Actualiza el resumen del Dashboard después de modificar los gastos.
+  ///
+  /// Recibe el ingreso fijo calculado por _updateBudget()
+  /// para evitar consultar nuevamente el mismo período.
+  Future<void> _refreshDashboard({required double fixedIncome}) async {
+    // Obtiene los providers necesarios.
+    final localProfileProvider = Provider.of<LocalProfileProvider>(
+      context,
+      listen: false,
+    );
+
+    final dashboardProvider = Provider.of<DashboardProvider>(
+      context,
+      listen: false,
+    );
+
+    final incomeProvider = Provider.of<IncomeProvider>(context, listen: false);
+
+    final budgetProvider = Provider.of<BudgetProvider>(context, listen: false);
+
+    final expenseProvider = Provider.of<ExpenseProvider>(
+      context,
+      listen: false,
+    );
+
+    final goalProvider = Provider.of<GoalProvider>(context, listen: false);
+
+    final obligationProvider = Provider.of<ObligationProvider>(
+      context,
+      listen: false,
+    );
+
+    final debtProvider = Provider.of<DebtProvider>(context, listen: false);
+
+    // Obtiene el perfil del usuario actual.
+    final usuario = localProfileProvider.currentUser;
+
+    if (usuario == null || usuario.idUsuario == null) return;
+    if (!mounted) return;
+
+    // Actualiza el resumen financiero del Dashboard.
+    await dashboardProvider.loadDashboard(
+      idUsuario: usuario.idUsuario!,
+      registrationDate: DateTime.parse(usuario.fechaRegistro),
+      fixedIncome: fixedIncome,
+      budgetProvider: budgetProvider,
+      incomeProvider: incomeProvider,
+      expenseProvider: expenseProvider,
+      goalProvider: goalProvider,
+      obligationProvider: obligationProvider,
+      debtProvider: debtProvider,
+    );
+  }
+
+  /// Actualiza el presupuesto y el Dashboard después de una operación.
+  Future<void> _refreshFinancialData() async {
+    // Calcula el presupuesto y obtiene el ingreso fijo.
+    final fixedIncome = await _updateBudget();
+
+    if (!mounted || fixedIncome == null) return;
+
+    // Reutiliza el ingreso fijo al actualizar el Dashboard.
+    await _refreshDashboard(fixedIncome: fixedIncome);
   }
 
   @override
   Widget build(BuildContext context) {
     final bool highContrast = _isHighContrast(context);
 
-    // Obtiene el proveedor del módulo de gastos.
-    final expenseProvider = Provider.of<ExpenseProvider>(context);
+    // Detecta si el teclado está visible.
+    final bool isKeyboardVisible = MediaQuery.of(context).viewInsets.bottom > 0;
 
-    final budgetProvider = Provider.of<BudgetProvider>(context);
+    // Contenido superior: resumen, filtros y buscador.
+    final Widget topSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Solo el resumen escucha los cambios del presupuesto.
+        Consumer<BudgetProvider>(
+          builder: (context, budgetProvider, child) {
+            return ExpenseSummary(
+              totalGastado: budgetProvider.summary.totalExpenses,
+              disponible: budgetProvider.summary.availableBudget,
+              usedPercentage: budgetProvider.summary.usedPercentage,
+              availablePercentage: budgetProvider.summary.availablePercentage,
+              totalIncome:
+                  budgetProvider.summary.initialBalance +
+                  budgetProvider.summary.totalIncome,
+            );
+          },
+        ),
 
-    // Lista que se mostrará en pantalla.
-    List<ExpenseModel> gastosFiltrados = expenseProvider.expenses;
+        const SizedBox(height: 10),
 
-    // Fecha actual.
-    final ahora = DateTime.now();
+        // Filtros de gastos.
+        Row(
+          children: [
+            Expanded(child: _buildFiltro(context, 'Todos')),
+            const SizedBox(width: 8),
+            Expanded(child: _buildFiltro(context, 'Hoy')),
+            const SizedBox(width: 8),
+            Expanded(child: _buildFiltro(context, 'Semana')),
+            const SizedBox(width: 8),
+            Expanded(child: _buildFiltro(context, 'Mes')),
+          ],
+        ),
 
-    switch (_filtroSeleccionado) {
-      case 'Hoy':
-        gastosFiltrados = expenseProvider.expenses.where((gasto) {
-          final fecha = DateTime.parse(gasto.fecha);
+        const SizedBox(height: 12),
 
-          return fecha.year == ahora.year &&
-              fecha.month == ahora.month &&
-              fecha.day == ahora.day;
-        }).toList();
-        break;
+        // Buscador reutilizable.
+        SearchFilterField(
+          key: _searchFieldKey,
+          hintText: 'Buscar gasto por nombre o monto',
+          onChanged: (value) {
+            setState(() {
+              _searchQuery = value;
+            });
+          },
+          onFocusChanged: (hasFocus) {
+            if (hasFocus) {
+              _scrollToSearchField();
+            }
+          },
+          onTap: _scrollToSearchField,
+        ),
+      ],
+    );
 
-      case 'Semana':
-        gastosFiltrados = expenseProvider.expenses.where((gasto) {
-          final fecha = DateTime.parse(gasto.fecha);
+    // Botón para registrar un nuevo gasto.
+    final Widget registerButton = SizedBox(
+      width: double.infinity,
+      height: 48,
+      child: ElevatedButton.icon(
+        onPressed: () async {
+          // Abre la pantalla para registrar un gasto.
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const AddExpenseScreen()),
+          );
 
-          return ahora.difference(fecha).inDays <= 7;
-        }).toList();
-        break;
+          if (!mounted) return;
 
-      case 'Mes':
-        gastosFiltrados = expenseProvider.expenses.where((gasto) {
-          final fecha = DateTime.parse(gasto.fecha);
-
-          return fecha.year == ahora.year && fecha.month == ahora.month;
-        }).toList();
-        break;
-
-      default:
-        break;
-    }
-
-    // Aplica la búsqueda sobre los gastos previamente filtrados.
-    if (_searchQuery.trim().isNotEmpty) {
-      final query = _searchQuery.trim().toLowerCase();
-
-      gastosFiltrados = gastosFiltrados.where((gasto) {
-        // Busca por nombre.
-        final nombre = gasto.nombre.toLowerCase();
-
-        // Busca por descripción.
-        final descripcion = gasto.descripcion.toLowerCase();
-
-        // Busca por monto, admitiendo punto o coma decimal.
-        final monto = gasto.monto.toString();
-        final montoEntero = gasto.monto.toStringAsFixed(0);
-        final montoBuscado = query.replaceAll(',', '.');
-
-        return nombre.contains(query) ||
-            descripcion.contains(query) ||
-            monto.contains(montoBuscado) ||
-            montoEntero.contains(query);
-      }).toList();
-    }
+          // ExpenseProvider ya actualizó la lista al guardar.
+          // Solo es necesario actualizar el presupuesto y el Dashboard.
+          await _refreshFinancialData();
+        },
+        icon: const Icon(Icons.add),
+        label: const Text(
+          'Registrar nuevo gasto',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: highContrast
+              ? const Color(0xFF003B8E)
+              : AppColors.primary,
+          foregroundColor: Colors.white,
+          elevation: highContrast ? 0 : 2,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: highContrast
+                ? const BorderSide(color: Colors.black, width: 1)
+                : BorderSide.none,
+          ),
+        ),
+      ),
+    );
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: AppBackground(
-        child: Column(
-          children: [
-            // Encabezado reutilizable de la aplicación.
-            AppHeader(
-              title: 'Gastos',
-              showAvatar: true,
-              showNotification: true,
-              onAvatarPressed: widget.onAvatarPressed,
-              onNotificationPressed: widget.onNotificationPressed,
-            ),
+      resizeToAvoidBottomInset: true,
+      body: Column(
+        children: [
+          // Encabezado fijo de la aplicación.
+          AppHeader(
+            title: 'Gastos',
+            showAvatar: true,
+            showNotification: true,
+            onAvatarPressed: widget.onAvatarPressed,
+            onNotificationPressed: widget.onNotificationPressed,
+          ),
 
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ExpenseSummary(
-                      totalGastado: budgetProvider.summary.totalExpenses,
-                      disponible: budgetProvider.summary.availableBudget,
-                      usedPercentage: budgetProvider.summary.usedPercentage,
-                      availablePercentage:
-                          budgetProvider.summary.availablePercentage,
-                      totalIncome:
-                          budgetProvider.summary.initialBalance +
-                          budgetProvider.summary.totalIncome,
-                    ),
+          Expanded(
+            child: AppBackground(
+              child: isKeyboardVisible
+                  // Distribución cuando el teclado está abierto.
+                  ? SingleChildScrollView(
+                      controller: _screenScrollController,
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          topSection,
+                          _buildExpenseHistory(highContrast),
+                          const SizedBox(height: 12),
+                        ],
+                      ),
+                    )
+                  // Distribución normal cuando el teclado está cerrado.
+                  : Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          topSection,
 
-                    const SizedBox(height: 10),
+                          // Solo el historial puede desplazarse.
+                          Expanded(
+                            child: SingleChildScrollView(
+                              child: _buildExpenseHistory(highContrast),
+                            ),
+                          ),
 
-                    // Filtros de gastos.
-                    Row(
-                      children: [
-                        Expanded(child: _buildFiltro(context, 'Todos')),
-                        const SizedBox(width: 8),
-                        Expanded(child: _buildFiltro(context, 'Hoy')),
-                        const SizedBox(width: 8),
-                        Expanded(child: _buildFiltro(context, 'Semana')),
-                        const SizedBox(width: 8),
-                        Expanded(child: _buildFiltro(context, 'Mes')),
-                      ],
-                    ),
+                          const SizedBox(height: 12),
 
-                    const SizedBox(height: 12),
-
-                    // Buscador reutilizable del módulo de gastos.
-                    SearchFilterField(
-                      hintText: 'Buscar gasto por nombre o monto',
-                      onChanged: (value) {
-                        setState(() {
-                          _searchQuery = value;
-                        });
-                      },
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    Text(
-                      'Lista de gastos',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: highContrast ? Colors.black : null,
+                          // Botón fijo en la parte inferior.
+                          registerButton,
+                        ],
                       ),
                     ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-                    // Historial de gastos.
-                    Expanded(
-                      child: gastosFiltrados.isEmpty
-                          ? SizedBox(
-                              width: double.infinity,
-                              child: Card(
-                                color: Colors.white,
-                                elevation: highContrast ? 0 : 1,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: highContrast
-                                      ? const BorderSide(
-                                          color: Colors.black,
-                                          width: 2,
-                                        )
-                                      : BorderSide.none,
-                                ),
-                                child: SingleChildScrollView(
-                                  // Permite desplazar el contenido si aumenta el tamaño del texto.
-                                  padding: const EdgeInsets.all(16),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      // Icono representativo del estado vacío.
-                                      Icon(
-                                        Icons.receipt_long,
-                                        size: 60,
-                                        color: highContrast
-                                            ? Colors.black
-                                            : Colors.grey,
-                                      ),
+  /// Construye el historial escuchando únicamente la lista de gastos.
+  ///
+  /// Los cambios en otras propiedades de ExpenseProvider, como
+  /// isLoading o errorMessage, no reconstruyen este componente.
+  Widget _buildExpenseHistory(bool highContrast) {
+    return Selector<ExpenseProvider, List<ExpenseModel>>(
+      // Selecciona exclusivamente la lista de gastos.
+      selector: (context, provider) => provider.expenses,
 
-                                      const SizedBox(height: 16),
+      builder: (context, gastos, child) {
+        // Lista de gastos que se mostrará después de aplicar los filtros.
+        List<ExpenseModel> gastosFiltrados = gastos;
 
-                                      // Mensaje principal.
-                                      Text(
-                                        'No hay gastos registrados',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold,
-                                          color: highContrast
-                                              ? Colors.black
-                                              : null,
-                                        ),
-                                      ),
+        // Fecha actual.
+        final ahora = DateTime.now();
 
-                                      const SizedBox(height: 8),
+        // Aplica el filtro seleccionado.
+        switch (_filtroSeleccionado) {
+          case 'Hoy':
+            gastosFiltrados = gastos.where((gasto) {
+              final fecha = DateTime.parse(gasto.fecha);
 
-                                      // Explicación del estado vacío.
-                                      Text(
-                                        'Registra tu primer gasto para comenzar a controlar tus finanzas.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: highContrast
-                                              ? Colors.black
-                                              : null,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            )
-                          : ListView.builder(
-                              // Mantiene un espacio entre el título
-                              // y la primera tarjeta.
-                              padding: const EdgeInsets.only(top: 10),
-                              itemCount: gastosFiltrados.length,
-                              itemBuilder: (context, index) {
-                                final gasto = gastosFiltrados[index];
+              return fecha.year == ahora.year &&
+                  fecha.month == ahora.month &&
+                  fecha.day == ahora.day;
+            }).toList();
+            break;
 
-                                // Construye una tarjeta personalizada.
-                                return ExpenseCard(
-                                  expense: gasto,
-                                  onEdit: () async {
-                                    final localProfileProvider =
-                                        Provider.of<LocalProfileProvider>(
-                                          context,
-                                          listen: false,
-                                        );
+          case 'Semana':
+            gastosFiltrados = gastos.where((gasto) {
+              final fecha = DateTime.parse(gasto.fecha);
 
-                                    final expenseProvider =
-                                        Provider.of<ExpenseProvider>(
-                                          context,
-                                          listen: false,
-                                        );
+              return ahora.difference(fecha).inDays <= 7;
+            }).toList();
+            break;
 
-                                    await Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            AddExpenseScreen(expense: gasto),
-                                      ),
-                                    );
+          case 'Mes':
+            gastosFiltrados = gastos.where((gasto) {
+              final fecha = DateTime.parse(gasto.fecha);
 
-                                    if (!mounted) return;
+              return fecha.year == ahora.year && fecha.month == ahora.month;
+            }).toList();
+            break;
 
-                                    final usuario =
-                                        localProfileProvider.currentUser;
-                                    if (usuario != null) {
-                                      await expenseProvider.loadExpenses(
-                                        usuario.idUsuario!,
-                                      );
+          default:
+            break;
+        }
 
-                                      _updateBudget();
-                                    }
-                                  },
-                                  onDelete: () async {
-                                    final localProfileProvider =
-                                        Provider.of<LocalProfileProvider>(
-                                          context,
-                                          listen: false,
-                                        );
+        // Aplica la búsqueda sobre los gastos previamente filtrados.
+        if (_searchQuery.trim().isNotEmpty) {
+          final query = _searchQuery.trim().toLowerCase();
 
-                                    final expenseProvider =
-                                        Provider.of<ExpenseProvider>(
-                                          context,
-                                          listen: false,
-                                        );
+          gastosFiltrados = gastosFiltrados.where((gasto) {
+            // Busca por nombre.
+            final nombre = gasto.nombre.toLowerCase();
 
-                                    final messenger = ScaffoldMessenger.of(
-                                      context,
-                                    );
+            // Busca por descripción.
+            final descripcion = gasto.descripcion.toLowerCase();
 
-                                    final usuario =
-                                        localProfileProvider.currentUser;
+            // Busca por monto, admitiendo punto o coma decimal.
+            final monto = gasto.monto.toString();
+            final montoEntero = gasto.monto.toStringAsFixed(0);
+            final montoBuscado = query.replaceAll(',', '.');
 
-                                    if (usuario == null) return;
+            return nombre.contains(query) ||
+                descripcion.contains(query) ||
+                monto.contains(montoBuscado) ||
+                montoEntero.contains(query);
+          }).toList();
+        }
 
-                                    // Solicita confirmación antes de eliminar.
-                                    final confirmar = await showDialog<bool>(
-                                      context: context,
-                                      builder: (dialogContext) {
-                                        return AlertDialog(
-                                          backgroundColor: Colors.white,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              16,
-                                            ),
-                                            side: highContrast
-                                                ? const BorderSide(
-                                                    color: Colors.black,
-                                                    width: 2,
-                                                  )
-                                                : BorderSide.none,
-                                          ),
-                                          title: Text(
-                                            'Eliminar gasto',
-                                            style: TextStyle(
-                                              color: highContrast
-                                                  ? Colors.black
-                                                  : null,
-                                            ),
-                                          ),
-                                          content: Text(
-                                            '¿Está seguro de eliminar este gasto?',
-                                            style: TextStyle(
-                                              color: highContrast
-                                                  ? Colors.black
-                                                  : null,
-                                            ),
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () {
-                                                Navigator.pop(
-                                                  dialogContext,
-                                                  false,
-                                                );
-                                              },
-                                              child: const Text('Cancelar'),
-                                            ),
-                                            ElevatedButton(
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor: highContrast
-                                                    ? const Color(0xFF003B8E)
-                                                    : null,
-                                                foregroundColor: highContrast
-                                                    ? Colors.white
-                                                    : null,
-                                              ),
-                                              onPressed: () {
-                                                Navigator.pop(
-                                                  dialogContext,
-                                                  true,
-                                                );
-                                              },
-                                              child: const Text('Eliminar'),
-                                            ),
-                                          ],
-                                        );
-                                      },
-                                    );
+        // Contenido del historial de gastos.
+        final Widget historyContent = gastosFiltrados.isEmpty
+            ? SizedBox(
+                width: double.infinity,
+                child: Card(
+                  color: Colors.white,
+                  elevation: highContrast ? 0 : 1,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: highContrast
+                        ? const BorderSide(color: Colors.black, width: 2)
+                        : BorderSide.none,
+                  ),
+                  child: SingleChildScrollView(
+                    // Permite desplazar el contenido si aumenta el tamaño del texto.
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        // Icono representativo del estado vacío.
+                        Icon(
+                          Icons.receipt_long,
+                          size: 60,
+                          color: highContrast ? Colors.black : Colors.grey,
+                        ),
+                        const SizedBox(height: 16),
 
-                                    if (confirmar != true) return;
+                        // Mensaje principal.
+                        Text(
+                          'No hay gastos registrados',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: highContrast ? Colors.black : null,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
 
-                                    // Elimina el gasto.
-                                    await expenseProvider.deleteExpense(
-                                      gasto.idGasto!,
-                                      usuario.idUsuario!,
-                                    );
+                        // Explicación del estado vacío.
+                        Text(
+                          'Registra tu primer gasto para comenzar a controlar tus finanzas.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: highContrast ? Colors.black : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : ListView.builder(
+                // Permite utilizar el historial dentro de otro desplazamiento.
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(top: 10),
+                itemCount: gastosFiltrados.length,
+                itemBuilder: (context, index) {
+                  final gasto = gastosFiltrados[index];
 
-                                    if (!mounted) return;
+                  // Construye una tarjeta personalizada.
+                  return ExpenseCard(
+                    expense: gasto,
 
-                                    _updateBudget();
-
-                                    messenger.showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Gasto eliminado correctamente',
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                );
-                              },
-                            ),
+                    // Icono correspondiente a la categoría del gasto.
+                    categoryIcon: CategoryIconsax.getIcon(
+                      _categoryIconKeys[gasto.idCategoria],
                     ),
 
-                    const SizedBox(height: 12),
+                    onEdit: () async {
+                      // Abre la pantalla para editar el gasto.
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => AddExpenseScreen(expense: gasto),
+                        ),
+                      );
 
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton.icon(
-                        onPressed: () async {
-                          // Obtiene el proveedor del perfil local.
-                          final localProfileProvider =
-                              Provider.of<LocalProfileProvider>(
-                                context,
-                                listen: false,
-                              );
-                          final expenseProvider = Provider.of<ExpenseProvider>(
+                      if (!mounted) return;
+
+                      // ExpenseProvider ya actualizó la lista al guardar.
+                      // Solo es necesario actualizar el presupuesto y el Dashboard.
+                      await _refreshFinancialData();
+                    },
+
+                    onDelete: () async {
+                      // Obtiene los providers necesarios.
+                      final localProfileProvider =
+                          Provider.of<LocalProfileProvider>(
                             context,
                             listen: false,
                           );
 
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const AddExpenseScreen(),
+                      final expenseProvider = Provider.of<ExpenseProvider>(
+                        context,
+                        listen: false,
+                      );
+
+                      final messenger = ScaffoldMessenger.of(context);
+                      final usuario = localProfileProvider.currentUser;
+
+                      if (usuario == null || usuario.idUsuario == null) {
+                        return;
+                      }
+
+                      // Solicita confirmación antes de eliminar.
+                      final confirmar = await showDialog<bool>(
+                        context: context,
+                        builder: (dialogContext) {
+                          return AlertDialog(
+                            backgroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              side: highContrast
+                                  ? const BorderSide(
+                                      color: Colors.black,
+                                      width: 2,
+                                    )
+                                  : BorderSide.none,
                             ),
+                            title: Text(
+                              'Eliminar gasto',
+                              style: TextStyle(
+                                color: highContrast ? Colors.black : null,
+                              ),
+                            ),
+                            content: Text(
+                              '¿Está seguro de eliminar este gasto?',
+                              style: TextStyle(
+                                color: highContrast ? Colors.black : null,
+                              ),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.pop(dialogContext, false);
+                                },
+                                child: const Text('Cancelar'),
+                              ),
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: highContrast
+                                      ? const Color(0xFF003B8E)
+                                      : null,
+                                  foregroundColor: highContrast
+                                      ? Colors.white
+                                      : null,
+                                ),
+                                onPressed: () {
+                                  Navigator.pop(dialogContext, true);
+                                },
+                                child: const Text('Eliminar'),
+                              ),
+                            ],
                           );
-
-                          if (!mounted) return;
-
-                          final usuario = localProfileProvider.currentUser;
-
-                          if (usuario != null) {
-                            await expenseProvider.loadExpenses(
-                              usuario.idUsuario!,
-                            );
-
-                            _updateBudget();
-                          }
                         },
-                        icon: const Icon(Icons.add),
-                        label: const Text(
-                          'Registrar nuevo gasto',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
+                      );
+
+                      if (confirmar != true) return;
+
+                      // Elimina el gasto y actualiza la lista internamente.
+                      await expenseProvider.deleteExpense(
+                        gasto.idGasto!,
+                        usuario.idUsuario!,
+                      );
+
+                      if (!mounted) return;
+
+                      // Actualiza el presupuesto y el Dashboard.
+                      await _refreshFinancialData();
+
+                      if (!mounted) return;
+
+                      // Informa el resultado de la operación.
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text('Gasto eliminado correctamente'),
                         ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: highContrast
-                              ? const Color(0xFF003B8E)
-                              : AppColors.primary,
-                          foregroundColor: Colors.white,
-                          elevation: highContrast ? 0 : 2,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            side: highContrast
-                                ? const BorderSide(
-                                    color: Colors.black,
-                                    width: 1,
-                                  )
-                                : BorderSide.none,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                      );
+                    },
+                  );
+                },
+              );
+
+        // Devuelve el historial con su encabezado.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 12),
+            Text(
+              'Lista de gastos',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                color: highContrast ? Colors.black : null,
               ),
             ),
+            historyContent,
           ],
-        ),
-      ),
+        );
+      },
     );
+  }
+
+  /// Desplaza automáticamente el buscador cuando aparece el teclado.
+  void _scrollToSearchField() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+
+      // Espera a que el teclado termine de aparecer.
+      await Future.delayed(const Duration(milliseconds: 300));
+
+      if (!mounted) return;
+
+      // Obtiene el contexto actual del buscador.
+      final searchContext = _searchFieldKey.currentContext;
+
+      // Comprueba que el contexto siga disponible.
+      if (searchContext == null || !searchContext.mounted) {
+        return;
+      }
+
+      if (!_screenScrollController.hasClients) return;
+
+      // Desplaza automáticamente el buscador hacia arriba.
+      await Scrollable.ensureVisible(
+        searchContext,
+        alignment: 0,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  /// Carga las categorías de gastos y sus respectivos iconos.
+  Future<void> _loadCategoryIcons() async {
+    final categories = await _categoryService.getCategoriesByType('GASTO');
+
+    if (!mounted) return;
+
+    setState(() {
+      _categoryIconKeys = {
+        for (final category in categories)
+          if (category.idCategoria != null)
+            category.idCategoria!: category.icono,
+      };
+    });
+  }
+
+  @override
+  void dispose() {
+    // Libera el controlador de desplazamiento.
+    _screenScrollController.dispose();
+
+    super.dispose();
   }
 }

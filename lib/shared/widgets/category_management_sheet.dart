@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/models/category_model.dart';
 import '../../data/services/category_service.dart';
+import '../constants/category_icons.dart';
 
 // Componente reutilizable para administrar categorías de cada módulo.
 class CategoryManagementSheet extends StatefulWidget {
@@ -241,6 +242,12 @@ class _CategoryManagementSheetState extends State<CategoryManagementSheet> {
                                 _categoryUsage[category.idCategoria] ?? false;
 
                             return ListTile(
+                              // Muestra el icono almacenado en SQLite.
+                              leading: Icon(
+                                CategoryIcons.getIcon(category.icono),
+                                color: Theme.of(context).primaryColor,
+                                size: 24,
+                              ),
                               title: Text(category.nombre),
                               subtitle: Text(
                                 isSystem

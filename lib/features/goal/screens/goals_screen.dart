@@ -12,6 +12,16 @@ import 'goal_detail_screen.dart';
 import 'add_contribution_screen.dart';
 import '../../../shared/themes/app_colors.dart';
 import '../../../shared/widgets/app_background.dart';
+import '../../../shared/constants/category_iconsax.dart';
+import '../../../data/services/category_service.dart';
+
+// Proveedores necesarios para actualizar el Dashboard.
+import '../../../features/dashboard/providers/dashboard_provider.dart';
+import '../../../providers/income_provider.dart';
+import '../../../providers/expense_provider.dart';
+import '../../../providers/budget_provider.dart';
+import '../../../providers/obligation_provider.dart';
+import '../../../providers/debt_provider.dart';
 
 /// Pantalla principal del módulo Metas.
 class GoalsScreen extends StatefulWidget {
@@ -32,6 +42,24 @@ class GoalsScreen extends StatefulWidget {
 }
 
 class _GoalsScreenState extends State<GoalsScreen> {
+  // Almacena la clave del icono asociada a cada categoría.
+  Map<String, String> _categoryIconKeys = {};
+
+  // Evita consultar repetidamente las categorías.
+  bool _categoriesLoaded = false;
+
+  // Normaliza el nombre para facilitar la comparación.
+  String _normalizeCategory(String category) {
+    return category
+        .trim()
+        .toLowerCase()
+        .replaceAll('á', 'a')
+        .replaceAll('é', 'e')
+        .replaceAll('í', 'i')
+        .replaceAll('ó', 'o')
+        .replaceAll('ú', 'u');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -44,7 +72,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
 
   /// Carga las metas correspondientes al perfil local.
   Future<void> _loadGoals() async {
-    // Obtiene el proveedor del perfil local.
+    // Obtiene los proveedores sin crear suscripciones.
     final localProfileProvider = context.read<LocalProfileProvider>();
     final goalProvider = context.read<GoalProvider>();
 
@@ -55,34 +83,26 @@ class _GoalsScreenState extends State<GoalsScreen> {
       return;
     }
 
-    // Carga las metas asociadas al usuario en SQLite.
+    // Carga las categorías solamente la primera vez.
+    if (!_categoriesLoaded) {
+      await _loadCategoryIcons();
+
+      if (!mounted) return;
+    }
+
+    // Carga las metas del usuario.
+    // Las recargas posteriores ya no ocultan el contenido de la pantalla.
     await goalProvider.loadGoals(usuario.idUsuario!);
   }
 
-  /// Obtiene el icono correspondiente a la categoría de la meta.
+  /// Obtiene el icono registrado para la categoría de la meta.
   IconData _getGoalIcon(String category) {
-    switch (category) {
-      case 'Viajes':
-        return Icons.beach_access;
+    final String categoryKey = _normalizeCategory(category);
 
-      case 'Vivienda':
-        return Icons.home;
+    // Busca el icono asociado a la categoría en el catálogo.
+    final String? iconKey = _categoryIconKeys[categoryKey];
 
-      case 'Vehículo':
-        return Icons.directions_car;
-
-      case 'Educación':
-        return Icons.school;
-
-      case 'Tecnología':
-        return Icons.laptop_mac;
-
-      case 'Salud':
-        return Icons.favorite;
-
-      default:
-        return Icons.flag_outlined;
-    }
+    return CategoryIconsax.getIcon(iconKey);
   }
 
   /// Convierte una fecha DateTime al formato utilizado
@@ -95,10 +115,10 @@ class _GoalsScreenState extends State<GoalsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    debugPrint('GoalsScreen callback: ${widget.onNotificationPressed != null}');
     return Scaffold(
       body: Column(
         children: [
+          // Encabezado principal.
           AppHeader(
             title: 'Metas',
             showAvatar: true,
@@ -111,13 +131,15 @@ class _GoalsScreenState extends State<GoalsScreen> {
             child: AppBackground(
               child: Consumer<GoalProvider>(
                 builder: (context, goalProvider, child) {
-                  // Muestra un indicador mientras se cargan las metas.
-                  if (goalProvider.isLoading) {
+                  // Muestra el indicador únicamente durante la primera carga.
+                  if (goalProvider.isLoading && !goalProvider.hasLoadedGoals) {
                     return const Center(child: CircularProgressIndicator());
                   }
 
-                  // Muestra un mensaje si ocurrió un error.
-                  if (goalProvider.errorMessage != null) {
+                  // Muestra el error cuando todavía no existen datos
+                  // disponibles para presentar.
+                  if (goalProvider.errorMessage != null &&
+                      goalProvider.goals.isEmpty) {
                     return Center(
                       child: Text(
                         goalProvider.errorMessage!,
@@ -241,10 +263,17 @@ class _GoalsScreenState extends State<GoalsScreen> {
                                             ),
                                           );
 
-                                          // Recarga las metas al regresar.
+                                          if (!mounted) return;
+
+                                          // Actualiza la lista y el Dashboard.
                                           await _loadGoals();
+
+                                          if (!mounted) return;
+
+                                          await _refreshDashboard();
                                         },
                                         onContribute: () async {
+                                          // Abre el formulario para registrar un aporte.
                                           final bool? contributionCreated =
                                               await Navigator.push(
                                                 context,
@@ -257,8 +286,13 @@ class _GoalsScreenState extends State<GoalsScreen> {
                                               );
 
                                           if (contributionCreated == true &&
-                                              context.mounted) {
+                                              mounted) {
+                                            // Actualiza las metas después del aporte.
                                             await _loadGoals();
+
+                                            if (!mounted) return;
+
+                                            await _refreshDashboard();
                                           }
                                         },
                                       );
@@ -283,8 +317,14 @@ class _GoalsScreenState extends State<GoalsScreen> {
                                 ),
                               );
 
-                              // Recarga las metas al regresar.
+                              if (!mounted) return;
+
+                              // Actualiza las metas y el Dashboard.
                               await _loadGoals();
+
+                              if (!mounted) return;
+
+                              await _refreshDashboard();
                             },
                             icon: const Icon(Icons.add),
                             label: const Text(
@@ -304,6 +344,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                             ),
                           ),
                         ),
+
                         const SizedBox(height: 12),
                       ],
                     ),
@@ -314,6 +355,62 @@ class _GoalsScreenState extends State<GoalsScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Carga las categorías de metas y sus iconos desde SQLite.
+  Future<void> _loadCategoryIcons() async {
+    final categories = await CategoryService().getCategoriesByType('META');
+
+    if (!mounted) return;
+
+    // Relaciona el nombre de cada categoría con su icono.
+    _categoryIconKeys = {
+      for (final category in categories)
+        _normalizeCategory(category.nombre): category.icono,
+    };
+
+    _categoriesLoaded = true;
+  }
+
+  /// Actualiza el resumen financiero del Dashboard.
+  Future<void> _refreshDashboard() async {
+    // Obtiene los proveedores antes de iniciar operaciones asíncronas.
+    final localProfileProvider = context.read<LocalProfileProvider>();
+    final dashboardProvider = context.read<DashboardProvider>();
+    final incomeProvider = context.read<IncomeProvider>();
+    final expenseProvider = context.read<ExpenseProvider>();
+    final budgetProvider = context.read<BudgetProvider>();
+    final obligationProvider = context.read<ObligationProvider>();
+    final debtProvider = context.read<DebtProvider>();
+    final goalProvider = context.read<GoalProvider>();
+
+    final usuario = localProfileProvider.currentUser;
+
+    if (usuario == null || usuario.idUsuario == null) return;
+
+    final now = DateTime.now();
+
+    // Obtiene los ingresos fijos del período actual.
+    final fixedIncome = await incomeProvider.getFixedIncomeTotalByPeriod(
+      usuario.idUsuario!,
+      DateTime(now.year, now.month, 1).toIso8601String(),
+      DateTime(now.year, now.month + 1, 1).toIso8601String(),
+    );
+
+    if (!mounted) return;
+
+    // Actualiza el resumen con los datos financieros actuales.
+    await dashboardProvider.loadDashboard(
+      idUsuario: usuario.idUsuario!,
+      registrationDate: DateTime.parse(usuario.fechaRegistro),
+      fixedIncome: fixedIncome,
+      budgetProvider: budgetProvider,
+      incomeProvider: incomeProvider,
+      expenseProvider: expenseProvider,
+      goalProvider: goalProvider,
+      obligationProvider: obligationProvider,
+      debtProvider: debtProvider,
     );
   }
 }

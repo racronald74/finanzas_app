@@ -49,8 +49,7 @@ class GoalService {
         ? 'Completada'
         : 'Activa';
 
-    // Crea una nueva instancia de la meta conservando
-    // todos sus datos y actualizando el acumulado y el estado.
+    // Crea una nueva instancia conservando los datos anteriores.
     final GoalModel metaActualizada = GoalModel(
       id: meta.id,
       name: meta.name,
@@ -83,9 +82,6 @@ class GoalService {
   }
 
   /// Obtiene una meta utilizando únicamente su identificador.
-  ///
-  /// Se utiliza cuando necesitamos conocer los datos de una meta
-  /// antes de realizar una operación relacionada con ella.
   Future<GoalModel?> obtenerMetaPorIdMeta(int idMeta) async {
     if (idMeta <= 0) {
       throw ArgumentError('La meta no es válida');
@@ -158,7 +154,7 @@ class GoalService {
 
   /// Obtiene todas las metas de un usuario.
   Future<List<GoalModel>> listarMetas(int idUsuario) async {
-    // Recupera las metas registradas sin duplicar la sincronización.
+    // Recupera las metas registradas.
     return await _repository.listarMetas(idUsuario);
   }
 
@@ -169,11 +165,22 @@ class GoalService {
   }
 
   /// Sincroniza los recordatorios de todas las metas del usuario.
+  ///
+  /// Este método conserva la funcionalidad anterior para los lugares
+  /// donde todavía se necesite consultar las metas desde el servicio.
   Future<void> sincronizarRecordatorios(int idUsuario) async {
-    // Consulta directamente las metas registradas en SQLite.
+    // Consulta las metas registradas en SQLite.
     final List<GoalModel> metas = await _repository.listarMetas(idUsuario);
 
-    // Programa las alarmas y recupera los registros internos pendientes.
+    // Reutiliza la lista obtenida para sincronizar los recordatorios.
+    await sincronizarRecordatoriosDeMetas(metas);
+  }
+
+  /// Sincroniza los recordatorios utilizando una lista ya consultada.
+  ///
+  /// Permite evitar una segunda consulta a SQLite cuando el proveedor
+  /// ya dispone de las metas recuperadas.
+  Future<void> sincronizarRecordatoriosDeMetas(List<GoalModel> metas) async {
     await _generateUpcomingGoalNotifications(metas);
   }
 
